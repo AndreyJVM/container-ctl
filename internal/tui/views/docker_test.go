@@ -367,8 +367,8 @@ func TestRenderDockerView_HideDetails(t *testing.T) {
 		Width:                100,
 		HideDetails:          false,
 	})
-	if !strings.Contains(viewWithDetails, "Quick Actions:") {
-		t.Errorf("expected details card with Quick Actions when HideDetails is false")
+	if !strings.Contains(viewWithDetails, "SELECTED CONTAINER DETAILS") {
+		t.Errorf("expected details card with SELECTED CONTAINER DETAILS when HideDetails is false")
 	}
 
 	// 2. Details hidden (HideDetails == true)
@@ -380,7 +380,7 @@ func TestRenderDockerView_HideDetails(t *testing.T) {
 		Width:                100,
 		HideDetails:          true,
 	})
-	if strings.Contains(viewWithoutDetails, "Quick Actions:") {
+	if strings.Contains(viewWithoutDetails, "SELECTED CONTAINER DETAILS") {
 		t.Errorf("expected details card to be hidden when HideDetails is true")
 	}
 	if !strings.Contains(viewWithoutDetails, "api-server") {

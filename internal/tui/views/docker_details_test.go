@@ -148,7 +148,7 @@ func TestExtractPortURLs(t *testing.T) {
 	}
 }
 
-func TestQuickActionsInDetailsCard(t *testing.T) {
+func TestContainerDetailsCardNoDuplicateQuickActions(t *testing.T) {
 	// Running container with mapped web port
 	cRunning := testutil.AContainer(
 		testutil.WithID("c123"),
@@ -162,7 +162,8 @@ func TestQuickActionsInDetailsCard(t *testing.T) {
 		CursorIdx:  0,
 		Width:      100,
 	})
-	testutil.AssertContainsAll(t, viewRunning, "Quick Actions:", "[S]", "Stop", "[P]", "Restart", "[w]", "Web", "[E]", "Shell")
+	testutil.AssertContainsAll(t, viewRunning, "SELECTED CONTAINER DETAILS", "web-app", "c123")
+	testutil.AssertNotContains(t, viewRunning, "Quick Actions:")
 
 	// Stopped container without web port
 	cStopped := testutil.AContainer(
@@ -176,7 +177,8 @@ func TestQuickActionsInDetailsCard(t *testing.T) {
 		CursorIdx:  0,
 		Width:      100,
 	})
-	testutil.AssertContainsAll(t, viewStopped, "Quick Actions:", "[S]", "Start", "[x]", "Remove", "[L]", "Logs")
+	testutil.AssertContainsAll(t, viewStopped, "SELECTED CONTAINER DETAILS", "batch-job", "c456")
+	testutil.AssertNotContains(t, viewStopped, "Quick Actions:")
 }
 
 func TestContainerDetailsCard_StreamlinedMetricsAndCapping(t *testing.T) {
