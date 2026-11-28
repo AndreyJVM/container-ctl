@@ -2,7 +2,9 @@ PACKAGE_NAME = container-ctl
 VERSION = $(shell cat VERSION)
 BINARY = container-ctl
 
-.PHONY: all clean clean-all build install reinstall remove purge check test lint fmt info files run help version version-patch version-minor version-major update-changelog release release-check release-help release-tag release-patch release-minor release-major snapshot
+.PHONY: all clean clean-all build check test test-race lint vuln fmt run help version version-patch version-minor version-major update-changelog release release-check release-tag release-patch release-minor release-major snapshot
+
+STRICT ?= 0
 
 all: build
 
@@ -31,12 +33,17 @@ test:
 	@echo "Running Go tests..."
 	go test -v ./...
 
+# Run tests with the race detector (matches CI).
+test-race:
+	@echo "Running Go tests with race detector..."
+	go test -count=1 -race ./...
+
 # Format Go source code.
 fmt:
 	@echo "Formatting Go source code..."
 	gofmt -w -s .
 
-# Run style and quality checks.
+# Run style and quality checks (gofmt, go vet, and revive / golangci-lint when installed).
 lint:
 	@echo "Running code style and quality checks..."
 	@DIFF=$$(gofmt -l .); if [ -n "$$DIFF" ]; then \
@@ -45,13 +52,50 @@ lint:
 		exit 1; \
 	fi
 	go vet ./...
-	@if command -v revive >/dev/null 2>&1; then \
-		revive -config revive.toml ./...; \
-	elif [ -f "$$(go env GOPATH)/bin/revive" ]; then \
-		$$(go env GOPATH)/bin/revive -config revive.toml ./...; \
+	@GOPATH_BIN="$$(go env GOPATH)/bin"; \
+	SKIPPED=""; \
+	if command -v revive >/dev/null 2>&1; then \
+		revive -config revive.toml ./... || exit 1; \
+	elif [ -x "$$GOPATH_BIN/revive" ]; then \
+		"$$GOPATH_BIN/revive" -config revive.toml ./... || exit 1; \
 	else \
-		echo "revive not found, run: go install github.com/mgechev/revive@latest"; \
+		echo "[SKIP] revive not found (install: go install github.com/mgechev/revive@latest)"; \
+		if [ "$(STRICT)" = "1" ]; then exit 1; fi; \
+		SKIPPED="$$SKIPPED revive"; \
+	fi; \
+	if command -v golangci-lint >/dev/null 2>&1; then \
+		golangci-lint run || exit 1; \
+	elif [ -x "$$GOPATH_BIN/golangci-lint" ]; then \
+		"$$GOPATH_BIN/golangci-lint" run || exit 1; \
+	else \
+		echo "[SKIP] golangci-lint not found (see .golangci.yml; install: go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest)"; \
+		if [ "$(STRICT)" = "1" ]; then exit 1; fi; \
+		SKIPPED="$$SKIPPED golangci-lint"; \
+	fi; \
+	if [ -n "$$SKIPPED" ]; then \
+		echo "Core lint checks (gofmt, go vet) passed; skipped optional tools:$$SKIPPED"; \
+	else \
+		echo "All lint checks passed (gofmt, go vet, revive, golangci-lint)."; \
 	fi
+
+# Run vulnerability scan if govulncheck is installed.
+vuln:
+	@GOPATH_BIN="$$(go env GOPATH)/bin"; \
+	if command -v govulncheck >/dev/null 2>&1; then \
+		govulncheck ./...; \
+	elif [ -x "$$GOPATH_BIN/govulncheck" ]; then \
+		"$$GOPATH_BIN/govulncheck" ./...; \
+	else \
+		echo "[SKIP] govulncheck not found (install: go install golang.org/x/vuln/cmd/govulncheck@latest)"; \
+		if [ "$(STRICT)" = "1" ]; then exit 1; fi; \
+	fi
+
+# Run full local CI verification gate (module verify, lint, race tests, and govulncheck if installed).
+check:
+	go mod verify
+	$(MAKE) lint STRICT=$(STRICT)
+	$(MAKE) test-race
+	$(MAKE) vuln STRICT=$(STRICT)
 
 # Build the standalone Go binary.
 build:
@@ -139,8 +183,12 @@ help:
 	@echo "Available commands:"
 	@echo "  make version         - Show current version"
 	@echo "  make test            - Run Go unit tests"
-	@echo "  make lint            - Run Go style and quality checks (go vet + revive)"
-	@echo "  make build           - Build standalone Go binary"
+	@echo "  make test-race       - Run Go tests with race detector (-race)"
+	@echo "  make fmt             - Format Go source files (gofmt -w -s)"
+	@echo "  make lint            - Run gofmt, go vet, and revive/golangci-lint if installed (STRICT=1 fails if missing)"
+	@echo "  make vuln            - Run govulncheck if installed (STRICT=1 fails if missing)"
+	@echo "  make check           - Run go mod verify, lint, test-race, and vuln"
+	@echo "  make build           - Build standalone Go binary (CGO_ENABLED=0)"
 	@echo "  make run             - Run the application locally via go run"
 	@echo "  make snapshot        - Build local snapshot release across all targets with GoReleaser"
 	@echo "  make release         - Create release tag for current version v$(VERSION)"

@@ -5,12 +5,12 @@
 [![CI](https://github.com/AndreyJVM/container-ctl/actions/workflows/ci.yml/badge.svg)](https://github.com/AndreyJVM/container-ctl/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/AndreyJVM/container-ctl/actions/workflows/codeql.yml/badge.svg)](https://github.com/AndreyJVM/container-ctl/actions/workflows/codeql.yml)
 [![Release](https://img.shields.io/github/v/release/AndreyJVM/container-ctl?color=blue&logo=github)](https://github.com/AndreyJVM/container-ctl/releases)
-[![Go Version](https://img.shields.io/badge/Go-1.27.3+-00ADD8?logo=go)](https://golang.org)
+[![Go Version](https://img.shields.io/badge/Go-1.27.4+-00ADD8?logo=go)](https://golang.org)
 [![Go Report Card](https://goreportcard.com/badge/github.com/AndreyJVM/container-ctl)](https://goreportcard.com/report/github.com/AndreyJVM/container-ctl)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20macOS%20%7C%20FreeBSD-lightgrey)](https://github.com/AndreyJVM/container-ctl/releases)
 
-**A fast, lightweight terminal TUI for Docker containers and resources.**<br>
+**A fast, zero-bloat terminal TUI for Docker and Podman containers, Compose stacks, and cluster resources.**<br>
 
 [Quick Start](#quick-install-headless-server--no-gui) • [Key Features](#key-features) • [Installation](#installation) • [CLI Options](#command-line-options) • [Hotkeys](#hotkeys) • [Screenshots](docs/screenshots/) • [Contributing](CONTRIBUTING.md)
 
@@ -50,7 +50,7 @@
 - **Docker Swarm**: Cluster node roles (Leader, Manager, Worker), service listings, replica counts with degradation highlights, and live service logs (`L`). Dynamically shown when Swarm is active on the daemon (or forced with `--show-swarm`).
 - **Modular Architecture ("Constructor")**: Pluggable subsystem registry. Administrators can tailor the dashboard by enabling only necessary tabs, reordering them, or assigning custom tab labels in `config.yaml`.
 - **English Interface**: Consistent English UI, CLI help, diagnostics, and documentation.
-- **Zero Dependencies**: Standalone binary (<12 MB) with zero external runtime dependencies. Runs on Linux, macOS, and FreeBSD.
+- **Zero-Bloat Architecture**: Single static binary (`CGO_ENABLED=0`, <12 MB) without the heavy Docker Go SDK — communicates directly over the Unix socket via pooled HTTP with automatic CLI fallback (`docker` / `podman`), and masks sensitive values in inspect/log views. Runs on Linux, macOS, and FreeBSD.
 
 ### Installation
 
@@ -116,7 +116,7 @@ gh attestation verify <downloaded-file> --owner AndreyJVM
 
 #### Go Install
 
-Install the latest release directly via the Go toolchain (requires Go 1.24+):
+Install the latest release directly via the Go toolchain (requires Go 1.27.4+):
 
 ```bash
 go install github.com/AndreyJVM/container-ctl/cmd/container-ctl@latest
@@ -131,6 +131,12 @@ make build
 ./container-ctl
 ```
 
+To run formatting, static checks, and race-enabled tests before submitting changes:
+
+```bash
+make check        # go mod verify + lint + test-race + vuln (if installed)
+```
+
 ### Command-line Options
 
 ```text
@@ -140,20 +146,24 @@ Usage:
 Options:
   -c, --config <path>        Path to YAML config file (default: ~/.config/container-ctl/config.yaml)
   -i, --interval <duration>  Auto-refresh interval (default: 2s, env: DOCKPULSE_INTERVAL)
-  -t, --tab <1-6|name>       Initial active tab (1: Docker, 2: Images, 3: Compose, 4: Networks, 5: Volumes, 6: Swarm) (default: 1, env: DOCKPULSE_TAB)
+  -t, --tab <1-6|name>       Initial tab: 1|docker, 2|images, 3|compose, 4|networks, 5|volumes, 6|swarm (default: 1, env: DOCKPULSE_TAB)
       --show-swarm           Always display Swarm tab even if inactive (env: DOCKPULSE_SHOW_SWARM)
       --init-config          Generate a sample config file in ~/.config/container-ctl/config.yaml
+  -f, --force                Overwrite existing config file when using --init-config
       --print-config         Print active configuration and exit
-  -v, --version              Show version information
-  -h, --help                 Show help message
+  -v, --version              Show version
+  -h, --help                 Show this help
 ```
+
+> Legacy `DOCKPULSE_*` environment variables (`DOCKPULSE_INTERVAL`, `DOCKPULSE_TAB`, `DOCKPULSE_SHOW_SWARM`, `DOCKPULSE_CONFIG`, `DOCKPULSE_SOCKET`, `DOCKPULSE_UNUSED_IMAGES`, `DOCKPULSE_SORT`) remain supported for backward compatibility alongside YAML configuration.
 
 ### Configuration File (`config.yaml`)
 
 container-ctl automatically detects and loads a configuration file from standard locations:
+- `$DOCKPULSE_CONFIG` (if set)
 - `$XDG_CONFIG_HOME/container-ctl/config.yaml` or `~/.config/container-ctl/config.yaml`
 - `~/.container-ctl.yaml`
-- `./container-ctl.yaml` (local workspace override)
+- `./container-ctl.yaml` (local workspace override; emits a security warning unless passed explicitly via `--config`)
 - Or explicitly via `--config <path>`
 
 Generate a starter configuration file:

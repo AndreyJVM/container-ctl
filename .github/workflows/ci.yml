@@ -127,11 +127,11 @@ jobs:
           retention-days: 14
 
       - name: Build binary
-        run: go build -v -ldflags="-s -w -X main.version=${{ github.sha }}" -o bin/container-ctl ./cmd/container-ctl
+        run: CGO_ENABLED=0 go build -v -ldflags="-s -w -X main.version=${{ github.sha }}" -o bin/container-ctl ./cmd/container-ctl
 
       - name: Verify Unix cross-compilation
         if: runner.os == 'Linux'
         run: |
-          GOOS=darwin GOARCH=arm64 go build -o /dev/null ./cmd/container-ctl
-          GOOS=darwin GOARCH=amd64 go build -o /dev/null ./cmd/container-ctl
-          GOOS=freebsd GOARCH=amd64 go build -o /dev/null ./cmd/container-ctl
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o /dev/null ./cmd/container-ctl
+          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -o /dev/null ./cmd/container-ctl
+          CGO_ENABLED=0 GOOS=freebsd GOARCH=amd64 go build -o /dev/null ./cmd/container-ctl

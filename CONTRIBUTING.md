@@ -4,10 +4,10 @@ Thank you for your interest in contributing to **container-ctl**! We welcome all
 
 ### Prerequisites
 
-- **Go**: 1.27.3 or higher
+- **Go**: 1.27.4 or higher
 - **Git**
-- **Docker** (optional, recommended for testing Docker/Compose/Swarm integrations)
-- **revive** linter (optional, install with `go install github.com/mgechev/revive@latest`)
+- **Docker / Podman** (optional, recommended for testing live engine/Compose/Swarm integrations)
+- **Optional lint/security tools**: `revive`, `golangci-lint`, `govulncheck`
 
 ### Getting Started
 
@@ -31,49 +31,64 @@ Thank you for your interest in contributing to **container-ctl**! We welcome all
 
 ### Project Architecture & Codebase Structure
 
-container-ctl is structured into clear and modular packages:
+container-ctl is structured into clear, unidirectional, modular packages (`cmd` -> `internal/tui` -> `internal/monitor` -> `internal/monitor/docker`):
 
 ```text
 container-ctl/
 ├── cmd/
-│   └── container-ctl/          # Application entrypoint (main.go), CLI flags, and initialization
-├── internal/               # Core internal packages (not importable by external projects)
-│   ├── monitor/            # Monitoring engine facade and sub-domain packages
-│   │   ├── docker/         # Docker client, container stats, logs, inspect, exec
-│   │   ├── compose/        # Docker Compose service discovery and lifecycle
-│   │   ├── swarm/          # Docker Swarm cluster nodes and services monitoring
-│   │   └── prune/          # Docker system prune and disk reclamation
-│   ├── tui/                # Terminal User Interface (Bubble Tea & Lip Gloss)
-│   │   ├── views/          # Primary views (containers, images, Compose, networks, volumes, Swarm)
-│   │   ├── modals/         # Interactive dialogs (logs, inspect, exec, prune, help)
-│   │   ├── components/     # Reusable UI widgets
-│   │   ├── shell/          # Embedded PTY terminal engine
-│   │   ├── theme/          # Color schemes, styles, and borders
-│   │   └── update*.go      # Event handling, keybindings, and command dispatchers
-│   └── testutil/           # Test fixtures, builders, and assertions
-├── docs/                   # Documentation and screenshots
-└── debian/                 # Debian/Ubuntu packaging metadata
+│   └── container-ctl/          # Application entrypoint (main.go), CLI flags, config wiring
+├── internal/                   # Core internal packages (not importable by external projects)
+│   ├── config/                 # Config discovery, validation, DOCKPULSE_* compatibility
+│   ├── module/                 # Pluggable tab/module registry
+│   ├── clipboard/              # Bounded OSC 52 clipboard writer
+│   ├── monitor/                # Monitoring engine facade and sub-domain packages
+│   │   ├── docker/             # Socket-first HTTP client + CLI fallback, operations, resources
+│   │   ├── compose/            # Docker Compose service discovery, logs, and lifecycle
+│   │   ├── swarm/              # Docker Swarm cluster nodes, services, and task logs
+│   │   └── prune/              # Docker system prune and disk reclamation
+│   ├── tui/                    # Terminal User Interface (Bubble Tea & Lip Gloss)
+│   │   ├── actions/            # Async tea.Cmd wrappers and batch operations
+│   │   ├── components/         # Reusable UI widgets and secret redaction helpers
+│   │   ├── filter/             # List filtering and sorting
+│   │   ├── modals/             # Interactive dialogs (logs, inspect, exec, prune, confirm, help)
+│   │   ├── shell/              # Embedded PTY terminal session
+│   │   ├── theme/              # Color schemes, styles, and borders
+│   │   ├── views/              # Primary views (containers, images, Compose, networks, volumes, Swarm)
+│   │   └── update*.go          # Event handling, keybindings, and command dispatchers
+│   └── testutil/               # Test fixtures, builders, and assertions
+├── test/                       # E2E PTY/resilience tests and live integration tests
+├── docs/                       # Documentation and screenshots
+└── debian/                     # Debian/Ubuntu packaging metadata
 ```
 
 **Where to make your changes:**
-- Adding or modifying metrics/Docker logic? Work in `internal/monitor/` and its subpackages.
+- Adding or modifying metrics/Docker logic? Work in `internal/monitor/` and its subpackages (never import `internal/tui` from `internal/monitor`).
 - Adding a new dashboard view? Work in `internal/tui/views/`.
-- Adding a popup modal or action? Work in `internal/tui/modals/`.
+- Adding a popup modal or action? Work in `internal/tui/modals/` and `internal/tui/actions/`.
 - Adding UI components or widgets? Work in `internal/tui/components/`.
 
 ### Development & Testing
 
-Use the provided `Makefile` targets to build, test, and verify your changes:
+Use the provided `Makefile` targets to format, build, test, and verify your changes:
 
 ```bash
-# Build standalone binary
+# Format source files
+make fmt
+
+# Build standalone static binary (CGO_ENABLED=0)
 make build
 
-# Run unit tests
+# Run unit, E2E, and integration tests (with auto-skip when no daemon socket exists)
 make test
 
-# Run code style and quality checks (go vet + revive)
+# Run tests with the race detector (matches CI)
+make test-race
+
+# Run code style and quality checks (gofmt, go vet, plus revive/golangci-lint if installed)
 make lint
+
+# Run full verification gate (go mod verify, lint, test-race, and govulncheck if installed)
+make check
 
 # Test cross-platform release packaging locally with GoReleaser
 make snapshot
@@ -102,7 +117,7 @@ fix(monitor): handle missing docker socket gracefully
 
 ### Submitting a Pull Request
 
-1. Make sure all tests and linter checks pass (`make test && make lint`).
+1. Make sure all formatting, linter checks, and race tests pass (`make check`).
 2. Push your branch to your fork:
    ```bash
    git push origin feat/my-new-feature
