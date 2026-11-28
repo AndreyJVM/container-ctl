@@ -53,7 +53,10 @@ func TestResilience_ExtremeWindowSizes(t *testing.T) {
 		tui.ModalComposeDown,
 		tui.ModalRemoveContainer,
 		tui.ModalRemoveImage,
+		tui.ModalRemoveNetwork,
+		tui.ModalRemoveVolume,
 		tui.ModalExec,
+		tui.ModalSwarmScale,
 		tui.ModalPrune,
 	}
 

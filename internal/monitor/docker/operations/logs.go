@@ -45,7 +45,10 @@ func GetContainerLogs(containerID string, tailLines int) (string, error) {
 
 	out, err := engine.DockerCLIRunner(ctx, "logs", "--tail", fmt.Sprintf("%d", tailLines), containerID)
 	if err != nil {
-		return "", fmt.Errorf("%s", strings.TrimSpace(string(out)))
+		if trimmed := strings.TrimSpace(string(out)); trimmed != "" {
+			return "", fmt.Errorf("%s", trimmed)
+		}
+		return "", err
 	}
 	return string(out), nil
 }

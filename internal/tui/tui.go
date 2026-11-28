@@ -628,3 +628,33 @@ func (m *Model) ToggleDetails() {
 func (m *Model) SetHideDetails(hide bool) {
 	m.hideDetails = hide
 }
+
+// LogsScroll returns current vertical scroll offset in logs modal.
+func (m Model) LogsScroll() int {
+	return m.logsScroll
+}
+
+// InspectScroll returns current vertical scroll offset in inspect modal.
+func (m Model) InspectScroll() int {
+	return m.inspectScroll
+}
+
+// LogsLines returns the slice of log lines loaded in logs modal.
+func (m Model) LogsLines() []string {
+	return m.logsLines
+}
+
+// LogsTargetName returns the display target name for logs modal.
+func (m Model) LogsTargetName() string {
+	return m.logsTargetName
+}
+
+// InspectCopyID returns the ID to copy in inspect modal.
+func (m Model) InspectCopyID() string {
+	return m.inspectCopyID
+}
+
+// InspectCustomTitle returns the custom title set in inspect modal.
+func (m Model) InspectCustomTitle() string {
+	return m.inspectCustomTitle
+}
