@@ -226,6 +226,12 @@ func TestFetchDockerResourceJSON(t *testing.T) {
 					Body:       io.NopCloser(bytes.NewReader(data)),
 				}, nil
 			}
+			if req.URL.Path == "/malformed" {
+				return mockStringResponse(http.StatusOK, "{invalid-json"), nil
+			}
+			if req.URL.Path == "/network-error" {
+				return nil, net.UnknownNetworkError("fail")
+			}
 			return mockStringResponse(http.StatusNotFound, "not found"), nil
 		})
 	}
@@ -242,5 +248,48 @@ func TestFetchDockerResourceJSON(t *testing.T) {
 	err = FetchDockerResourceJSON("/tmp/mock.sock", "/bad", &res)
 	if err == nil {
 		t.Errorf("expected error for 404 response")
+	}
+
+	err = FetchDockerResourceJSON("/tmp/mock.sock", "/malformed", &res)
+	if err == nil {
+		t.Errorf("expected error for malformed JSON")
+	}
+
+	err = FetchDockerResourceJSON("/tmp/mock.sock", "/network-error", &res)
+	if err == nil {
+		t.Errorf("expected error for network failure")
+	}
+}
+
+func TestGetSocketHTTPClient_DialContext(t *testing.T) {
+	tmpDir := t.TempDir()
+	sockPath := tmpDir + "/http_test.sock"
+
+	listener, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatalf("failed to create unix listener: %v", err)
+	}
+	defer listener.Close()
+
+	server := &http.Server{
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"ping":"pong"}`))
+		}),
+	}
+	go func() {
+		_ = server.Serve(listener)
+	}()
+	defer server.Close()
+
+	client := GetSocketHTTPClient(sockPath)
+	resp, err := client.Get("http://localhost/ping")
+	if err != nil {
+		t.Fatalf("failed to GET over unix socket: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("expected 200 OK, got %d", resp.StatusCode)
 	}
 }

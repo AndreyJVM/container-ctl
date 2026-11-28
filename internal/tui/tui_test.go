@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -740,4 +741,111 @@ func TestModel_ShowToastAndClipboardExported(t *testing.T) {
 	if m.actionMessage == "" {
 		t.Errorf("expected non-empty actionMessage after CopyToClipboard")
 	}
+}
+
+func TestModel_ExportedGettersAndHelpers(t *testing.T) {
+	t.Parallel()
+
+	m := newFastTestModel()
+
+	// Help modal check
+	if m.IsHelpOpen() {
+		t.Errorf("expected IsHelpOpen() = false initially")
+	}
+	m.showHelp = true
+	if !m.IsHelpOpen() {
+		t.Errorf("expected IsHelpOpen() = true when showHelp is true")
+	}
+
+	// Logs and Inspect getters
+	m.logsScroll = 12
+	m.logsTargetName = "test-cont"
+	m.logsLines = []string{"alpha", "beta"}
+	if m.LogsScroll() != 12 {
+		t.Errorf("expected LogsScroll() = 12, got %d", m.LogsScroll())
+	}
+	if m.LogsTargetName() != "test-cont" {
+		t.Errorf("expected LogsTargetName() = 'test-cont', got %q", m.LogsTargetName())
+	}
+	if len(m.LogsLines()) != 2 {
+		t.Errorf("expected 2 log lines, got %d", len(m.LogsLines()))
+	}
+
+	m.inspectScroll = 7
+	m.inspectCopyID = "copy-123"
+	m.inspectCustomTitle = "INSPECT CUSTOM"
+	if m.InspectScroll() != 7 {
+		t.Errorf("expected InspectScroll() = 7, got %d", m.InspectScroll())
+	}
+	if m.InspectCopyID() != "copy-123" {
+		t.Errorf("expected InspectCopyID() = 'copy-123', got %q", m.InspectCopyID())
+	}
+	if m.InspectCustomTitle() != "INSPECT CUSTOM" {
+		t.Errorf("expected InspectCustomTitle() = 'INSPECT CUSTOM', got %q", m.InspectCustomTitle())
+	}
+
+	// Selection counts
+	m.selectedContainers = map[string]struct{}{"c1": {}, "c2": {}}
+	m.selectedImages = map[string]struct{}{"img1": {}}
+	m.selectedNetworks = map[string]struct{}{"net1": {}, "net2": {}, "net3": {}}
+	m.selectedVolumes = map[string]struct{}{"vol1": {}}
+
+	if m.SelectedContainersCount() != 2 {
+		t.Errorf("expected 2 selected containers, got %d", m.SelectedContainersCount())
+	}
+	if m.SelectedImagesCount() != 1 {
+		t.Errorf("expected 1 selected image, got %d", m.SelectedImagesCount())
+	}
+	if m.SelectedNetworksCount() != 3 {
+		t.Errorf("expected 3 selected networks, got %d", m.SelectedNetworksCount())
+	}
+	if m.SelectedVolumesCount() != 1 {
+		t.Errorf("expected 1 selected volume, got %d", m.SelectedVolumesCount())
+	}
+
+	// Embedded shell test hook
+	restoreShell := SetStartEmbeddedShellForTesting(func(_ *exec.Cmd, _, _ int) (EmbeddedShellSession, error) {
+		return &fakeEmbeddedShell{}, nil
+	})
+	restoreShell()
+}
+
+func TestMessages_Constructors(t *testing.T) {
+	t.Parallel()
+
+	// NewExecFinishedMsg
+	execMsg := NewExecFinishedMsg("my-container", nil)
+	if m, ok := execMsg.(execFinishedMsg); !ok || m.containerName != "my-container" {
+		t.Errorf("unexpected execFinishedMsg: %+v", execMsg)
+	}
+
+	// NewEmbeddedShellOutputMsg
+	fakeShell := &fakeEmbeddedShell{}
+	outMsg := NewEmbeddedShellOutputMsg(fakeShell, []byte("shell out"), nil)
+	if m, ok := outMsg.(embeddedShellOutputMsg); !ok || string(m.data) != "shell out" {
+		t.Errorf("unexpected embeddedShellOutputMsg: %+v", outMsg)
+	}
+
+	// NewEmbeddedShellExitedMsg
+	exitMsg := NewEmbeddedShellExitedMsg(fakeShell, nil)
+	if _, ok := exitMsg.(embeddedShellExitedMsg); !ok {
+		t.Errorf("unexpected embeddedShellExitedMsg: %+v", exitMsg)
+	}
+
+	// NewLogsFetchedMsg
+	logsMsg := NewLogsFetchedMsg("name", "id", []string{"line 1"}, nil, true)
+	if m, ok := logsMsg.(logsFetchedMsg); !ok || !m.refresh || m.targetName != "name" {
+		t.Errorf("unexpected logsFetchedMsg: %+v", logsMsg)
+	}
+
+	// NewInspectFetchedMsg
+	inspMsg := NewInspectFetchedMsg("id", monitor.ContainerDetail{Name: "c"}, "Title", []string{"inspect"}, "copy-id", nil)
+	if m, ok := inspMsg.(inspectFetchedMsg); !ok || m.targetID != "id" || m.customTitle != "Title" || m.copyID != "copy-id" {
+		t.Errorf("unexpected inspectFetchedMsg: %+v", inspMsg)
+	}
+}
+
+func TestBrowserOpener_Default(t *testing.T) {
+	// defaultBrowserOpener executes without panic
+	_ = defaultBrowserOpener("http://localhost:8080")
 }

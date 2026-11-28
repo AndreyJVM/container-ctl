@@ -332,3 +332,46 @@ func TestGetDockerNetworks_DetailedIPAMAndContainers(t *testing.T) {
 		t.Errorf("unexpected container detail: %+v", cd)
 	}
 }
+
+func TestGetNetworkInspectJSON_CLIFallbackAndNotFound(t *testing.T) {
+	origFinder := engine.DockerSocketFinder
+	origFactory := engine.SocketClientFactory
+	origRunner := engine.DockerCLIRunner
+	defer func() {
+		engine.DockerSocketFinder = origFinder
+		engine.SocketClientFactory = origFactory
+		engine.DockerCLIRunner = origRunner
+	}()
+
+	t.Run("socket error falls back to CLI inspect", func(t *testing.T) {
+		engine.DockerSocketFinder = func() string { return "/tmp/mock.sock" }
+		engine.SocketClientFactory = func(_ string) *http.Client {
+			return newMockHTTPClient(func(_ *http.Request) (*http.Response, error) {
+				return mockStringResponse(http.StatusNotFound, "not found"), nil
+			})
+		}
+		engine.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+			return []byte(`{"Name":"cli-net","Driver":"overlay"}`), nil
+		}
+
+		out, err := GetNetworkInspectJSON("cli-net")
+		if err != nil {
+			t.Fatalf("unexpected error on CLI fallback: %v", err)
+		}
+		if !strings.Contains(out, `"Name": "cli-net"`) {
+			t.Errorf("expected indented json from CLI, got: %s", out)
+		}
+	})
+
+	t.Run("network not found error when CLI fails", func(t *testing.T) {
+		engine.DockerSocketFinder = func() string { return "" }
+		engine.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+			return nil, errors.New("no such network")
+		}
+
+		_, err := GetNetworkInspectJSON("missing-net")
+		if err == nil || !strings.Contains(err.Error(), "network not found: missing-net") {
+			t.Errorf("expected not found error, got: %v", err)
+		}
+	})
+}

@@ -150,3 +150,19 @@ func TestFetchAllDataAndCmd(t *testing.T) {
 		t.Errorf("expected empty volumes when volumes disabled, got %d", len(filtered.Volumes))
 	}
 }
+
+func TestFormatFetchError(t *testing.T) {
+	if s := FormatFetchError(nil); s != "" {
+		t.Errorf("expected empty string for nil error, got %q", s)
+	}
+	if s := FormatFetchError(errors.New("socket timeout")); s != "socket timeout" {
+		t.Errorf("expected 'socket timeout', got %q", s)
+	}
+}
+
+func TestPrune_InvalidOptionCmd(t *testing.T) {
+	msg := Prune(99)().(FinishedMsg)
+	if msg.Err == nil || !strings.Contains(msg.Err.Error(), "unknown prune option") {
+		t.Errorf("expected unknown prune option error, got %+v", msg)
+	}
+}

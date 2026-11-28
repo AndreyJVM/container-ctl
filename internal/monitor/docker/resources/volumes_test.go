@@ -114,6 +114,30 @@ func TestGetVolumeInspectJSON_Socket(t *testing.T) {
 	if !strings.Contains(out, `"Name": "my-vol"`) {
 		t.Errorf("expected pretty JSON output, got: %s", out)
 	}
+
+	// CLI fallback test
+	engine.SocketClientFactory = func(_ string) *http.Client {
+		return newMockHTTPClient(func(_ *http.Request) (*http.Response, error) {
+			return mockStringResponse(http.StatusNotFound, "not found"), nil
+		})
+	}
+	engine.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+		return []byte(`{"Name":"cli-vol","Driver":"local"}`), nil
+	}
+	outCli, err := GetVolumeInspectJSON("cli-vol")
+	if err != nil || !strings.Contains(outCli, `"Name": "cli-vol"`) {
+		t.Errorf("expected CLI inspect fallback output, got: %s (err: %v)", outCli, err)
+	}
+
+	// Not found error test
+	engine.DockerSocketFinder = func() string { return "" }
+	engine.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+		return nil, errors.New("no such volume")
+	}
+	_, err = GetVolumeInspectJSON("missing-vol")
+	if err == nil || !strings.Contains(err.Error(), "volume not found: missing-vol") {
+		t.Errorf("expected not found error, got: %v", err)
+	}
 }
 
 func TestRemoveDockerVolume(t *testing.T) {

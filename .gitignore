@@ -25,3 +25,6 @@ debian/debhelper-build-stamp
 Thumbs.db
 
 /skills
+
+# Test artifacts
+*.out

@@ -74,7 +74,6 @@ func TestScaleSwarmServiceViaSocket_Success(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := server.Client()
 	// Override URL to route through test server
 	origFactory := docker.SocketClientFactory
 	origFinder := docker.DockerSocketFinder
@@ -83,17 +82,18 @@ func TestScaleSwarmServiceViaSocket_Success(t *testing.T) {
 		docker.DockerSocketFinder = origFinder
 	}()
 
-	docker.DockerSocketFinder = func() string { return "/mock/docker.sock" }
-	docker.SocketClientFactory = func(_ string) *http.Client { return client }
-
-	// Test scaleSwarmServiceViaSocket directly with custom transport targeting test server
-	err := scaleSwarmServiceViaSocket(&http.Client{
+	mockClient := &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			req.URL.Scheme = "http"
 			req.URL.Host = server.Listener.Addr().String()
 			return server.Client().Transport.RoundTrip(req)
 		}),
-	}, "web-svc", 5)
+	}
+	docker.DockerSocketFinder = func() string { return "/mock/docker.sock" }
+	docker.SocketClientFactory = func(_ string) *http.Client { return mockClient }
+
+	// Test ScaleSwarmService entry point through socket
+	err := ScaleSwarmService("web-svc", 5)
 
 	if err != nil {
 		t.Fatalf("unexpected error scaling via socket: %v", err)
@@ -155,6 +155,30 @@ func TestScaleSwarmServiceViaSocket_Errors(t *testing.T) {
 
 	if err := scaleSwarmServiceViaSocket(client500, "err-svc", 3); err == nil || !strings.Contains(err.Error(), "HTTP 500") {
 		t.Errorf("expected HTTP 500 error on update, got %v", err)
+	}
+
+	// Server with empty Spec returning 202 Accepted
+	serverAccepted := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"Version": map[string]interface{}{"Index": 5},
+				"Spec":    map[string]interface{}{},
+			})
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer serverAccepted.Close()
+
+	clientAccepted := &http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			req.URL.Scheme = "http"
+			req.URL.Host = serverAccepted.Listener.Addr().String()
+			return serverAccepted.Client().Transport.RoundTrip(req)
+		}),
+	}
+	if err := scaleSwarmServiceViaSocket(clientAccepted, "accept-svc", 2); err != nil {
+		t.Errorf("expected success on HTTP 202 Accepted, got: %v", err)
 	}
 }
 

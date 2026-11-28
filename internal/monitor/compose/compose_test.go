@@ -5,6 +5,7 @@ import "github.com/AndreyJVM/container-ctl/internal/monitor/docker"
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -536,4 +537,59 @@ func TestComposeCommandRunner_Execution(_ *testing.T) {
 
 	// Should not crash when executed
 	_, _ = composeCommandRunner(ctx, "version")
+}
+
+func TestSetComposeCommandRunnerForTesting(t *testing.T) {
+	called := false
+	restore := SetComposeCommandRunnerForTesting(func(ctx context.Context, args ...string) ([]byte, error) {
+		called = true
+		return []byte("mock output"), nil
+	})
+	defer restore()
+
+	out, err := runCompose(context.Background(), "ps")
+	if err != nil || string(out) != "mock output" || !called {
+		t.Fatalf("expected mock runner to be invoked, got out=%q, err=%v, called=%v", string(out), err, called)
+	}
+}
+
+func TestRunComposeCommand_Fallbacks(t *testing.T) {
+	origLookPath := docker.ExecLookPath
+	defer func() { docker.ExecLookPath = origLookPath }()
+
+	ctx := context.Background()
+
+	t.Run("neither docker nor docker-compose in PATH returns ErrNotFound", func(t *testing.T) {
+		docker.ExecLookPath = func(file string) (string, error) {
+			return "", errors.New("not found")
+		}
+		_, err := runComposeCommand(ctx, "ps")
+		if !errors.Is(err, exec.ErrNotFound) {
+			t.Errorf("expected ErrNotFound, got %v", err)
+		}
+	})
+
+	t.Run("only standalone docker-compose in PATH invokes it", func(t *testing.T) {
+		docker.ExecLookPath = func(file string) (string, error) {
+			if file == "docker-compose" {
+				return "/usr/bin/docker-compose", nil
+			}
+			return "", errors.New("not found")
+		}
+		// Command will attempt to execute docker-compose (may fail in test env if non-existent, but validates path branch)
+		_, _ = runComposeCommand(ctx, "version")
+	})
+
+	t.Run("docker in PATH and fallback to standalone when docker compose fails", func(t *testing.T) {
+		docker.ExecLookPath = func(file string) (string, error) {
+			if file == "docker" {
+				return "/usr/bin/docker", nil
+			}
+			if file == "docker-compose" {
+				return "/usr/bin/docker-compose", nil
+			}
+			return "", errors.New("not found")
+		}
+		_, _ = runComposeCommand(ctx, "invalid_subcommand_test")
+	})
 }

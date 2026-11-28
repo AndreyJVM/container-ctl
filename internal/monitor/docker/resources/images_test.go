@@ -380,3 +380,72 @@ func TestFormatCLICreatedAt(t *testing.T) {
 		}
 	}
 }
+
+func TestRemoveDockerImage_Workflows(t *testing.T) {
+	origFinder := engine.DockerSocketFinder
+	origFactory := engine.SocketClientFactory
+	origRunner := engine.DockerCLIRunner
+	defer func() {
+		engine.DockerSocketFinder = origFinder
+		engine.SocketClientFactory = origFactory
+		engine.DockerCLIRunner = origRunner
+	}()
+
+	// 1. Empty ID error
+	if err := RemoveDockerImage("   ", false); err == nil {
+		t.Errorf("expected error for empty image ID")
+	}
+
+	// 2. Socket success (200 OK)
+	engine.DockerSocketFinder = func() string { return "/tmp/mock.sock" }
+	engine.SocketClientFactory = func(_ string) *http.Client {
+		return newMockHTTPClient(func(req *http.Request) (*http.Response, error) {
+			if strings.Contains(req.URL.Path, "/images/img-del") {
+				return mockStringResponse(http.StatusOK, `[{"Untagged":"img-del"}]`), nil
+			}
+			return mockStringResponse(http.StatusNotFound, "not found"), nil
+		})
+	}
+	if err := RemoveDockerImage("img-del", false); err != nil {
+		t.Fatalf("unexpected error on socket delete: %v", err)
+	}
+
+	// 3. Socket returns error status
+	engine.SocketClientFactory = func(_ string) *http.Client {
+		return newMockHTTPClient(func(req *http.Request) (*http.Response, error) {
+			return mockStringResponse(http.StatusConflict, "conflict: image has child images"), nil
+		})
+	}
+	err := RemoveDockerImage("img-conflict", false)
+	if err == nil || !strings.Contains(err.Error(), "HTTP 409") {
+		t.Errorf("expected HTTP 409 error, got: %v", err)
+	}
+
+	// 4. Socket network failure falls back to CLI runner with force flag
+	engine.SocketClientFactory = func(_ string) *http.Client {
+		return newMockHTTPClient(func(_ *http.Request) (*http.Response, error) {
+			return nil, errors.New("connection failed")
+		})
+	}
+	var calledArgs []string
+	engine.DockerCLIRunner = func(_ context.Context, args ...string) ([]byte, error) {
+		calledArgs = args
+		return []byte("Untagged: img-force:latest\nDeleted: sha256:123\n"), nil
+	}
+	if err := RemoveDockerImage("img-force", true); err != nil {
+		t.Fatalf("unexpected error on CLI fallback: %v", err)
+	}
+	if strings.Join(calledArgs, " ") != "rmi -f img-force" {
+		t.Errorf("expected rmi -f img-force, got: %v", calledArgs)
+	}
+
+	// 5. CLI runner failure
+	engine.DockerSocketFinder = func() string { return "" }
+	engine.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+		return []byte("Error: No such image"), errors.New("exit 1")
+	}
+	err = RemoveDockerImage("img-fail", false)
+	if err == nil || !strings.Contains(err.Error(), "No such image") {
+		t.Errorf("expected No such image error, got: %v", err)
+	}
+}

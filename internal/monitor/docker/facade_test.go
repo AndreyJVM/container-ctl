@@ -64,3 +64,74 @@ func TestFacade_ExecAndLogsForwarding(t *testing.T) {
 		t.Fatalf("expected valid custom exec.Cmd, got %v", cmdCustom)
 	}
 }
+
+func TestFacade_OperationsAndResources(t *testing.T) {
+	// 1. Validation errors on empty IDs
+	if err := StartContainer("   "); err == nil {
+		t.Errorf("expected error for empty containerID on StartContainer")
+	}
+	if err := StopContainer(""); err == nil {
+		t.Errorf("expected error for empty containerID on StopContainer")
+	}
+	if err := RestartContainer(""); err == nil {
+		t.Errorf("expected error for empty containerID on RestartContainer")
+	}
+	if err := KillContainer(""); err == nil {
+		t.Errorf("expected error for empty containerID on KillContainer")
+	}
+	if err := RemoveContainer(""); err == nil {
+		t.Errorf("expected error for empty containerID on RemoveContainer")
+	}
+	if _, err := GetContainerDetail(""); err == nil {
+		t.Errorf("expected error for empty containerID on GetContainerDetail")
+	}
+	if _, err := GetContainerLogs("", 10); err == nil {
+		t.Errorf("expected error for empty containerID on GetContainerLogs")
+	}
+	if _, err := GetContainerStats(""); err == nil {
+		t.Errorf("expected error for empty containerID on GetContainerStats")
+	}
+
+	// 2. Resources validation
+	if err := RemoveDockerImage("", false); err == nil {
+		t.Errorf("expected error for empty imageID on RemoveDockerImage")
+	}
+	if _, err := GetVolumeInspectJSON(""); err == nil {
+		t.Errorf("expected error for empty volume name on GetVolumeInspectJSON")
+	}
+	if err := RemoveDockerVolume("", false); err == nil {
+		t.Errorf("expected error for empty volume name on RemoveDockerVolume")
+	}
+	if _, err := GetNetworkInspectJSON(""); err == nil {
+		t.Errorf("expected error for empty idOrName on GetNetworkInspectJSON")
+	}
+	if err := RemoveDockerNetwork(""); err == nil {
+		t.Errorf("expected error for empty idOrName on RemoveDockerNetwork")
+	}
+
+	// 3. Resources forwarding invocation without panic
+	_, _ = GetDockerImages()
+	_, _ = GetDockerVolumes()
+	_, _ = GetDockerNetworks()
+	_, _ = GetDockerDiskUsage()
+}
+
+func TestClient_AvailableChecker(t *testing.T) {
+	orig := IsDockerCLIAvailable()
+
+	restoreTrue := SetDockerCLIAvailableCheckerForTesting(func() bool { return true })
+	if !IsDockerCLIAvailable() {
+		t.Errorf("expected IsDockerCLIAvailable to return true")
+	}
+	restoreTrue()
+
+	restoreFalse := SetDockerCLIAvailableCheckerForTesting(func() bool { return false })
+	if IsDockerCLIAvailable() {
+		t.Errorf("expected IsDockerCLIAvailable to return false")
+	}
+	restoreFalse()
+
+	if IsDockerCLIAvailable() != orig {
+		t.Errorf("expected IsDockerCLIAvailable to be restored to %v", orig)
+	}
+}

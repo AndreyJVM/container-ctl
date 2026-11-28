@@ -404,3 +404,58 @@ func TestRenderVolumes_UsedByContainersAndActions(t *testing.T) {
 	)
 	testutil.AssertNotContains(t, view, "Quick Actions:")
 }
+
+func TestRenderVolumes_Selection_Pagination_SearchInput(t *testing.T) {
+	vols := []monitor.DockerVolume{
+		{Name: "vol1", Driver: "local", Size: 100 * 1024 * 1024},
+		{Name: "vol2", Driver: "local", Size: 50 * 1024 * 1024},
+		{Name: "vol3", Driver: "local", Size: 25 * 1024 * 1024},
+		{Name: "vol4", Driver: "local", Size: 10 * 1024 * 1024},
+	}
+
+	t.Run("selection badges and row markers", func(t *testing.T) {
+		selected := map[string]struct{}{
+			"vol1": {},
+			"vol2": {},
+		}
+		view := RenderVolumes(VolumesContext{
+			Volumes:       vols,
+			SelectedNames: selected,
+			CursorIdx:     0,
+			Width:         100,
+		})
+		if !strings.Contains(view, "2 selected") {
+			t.Errorf("expected 2 selected badge, got: %s", view)
+		}
+		if !strings.Contains(view, "►●") {
+			t.Errorf("expected marked cursor prefix ►●, got: %s", view)
+		}
+		if !strings.Contains(view, "● ") {
+			t.Errorf("expected marked prefix ●, got: %s", view)
+		}
+	})
+
+	t.Run("active search input prompt", func(t *testing.T) {
+		view := RenderVolumes(VolumesContext{
+			Volumes:     vols,
+			IsFiltering: true,
+			FilterQuery: "data",
+			Width:       100,
+		})
+		if !strings.Contains(view, "[Search: data█]") {
+			t.Errorf("expected search prompt in: %s", view)
+		}
+	})
+
+	t.Run("pagination with max rows and hints", func(t *testing.T) {
+		view := RenderVolumes(VolumesContext{
+			Volumes:   vols,
+			CursorIdx: 3,
+			MaxRows:   2,
+			Width:     100,
+		})
+		if !strings.Contains(view, "more above") {
+			t.Errorf("expected scroll up indicator in: %s", view)
+		}
+	})
+}

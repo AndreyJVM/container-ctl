@@ -271,10 +271,19 @@ func TestGetContainerDetail_CLIFallback_Extended(t *testing.T) {
 		engine.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
 			return []byte(`[{
 				"Name": "/db-server",
+				"Created": "2026-03-01T12:00:00Z",
 				"State": {
 					"Status": "running",
 					"Health": {"Status": "unhealthy"}
 				},
+				"Config": {
+					"Image": "postgres:16-alpine",
+					"Cmd": ["postgres", "-c", "shared_buffers=256MB"],
+					"Env": ["POSTGRES_PASSWORD=secret", "PGDATA=/var/lib/postgresql/data"]
+				},
+				"Mounts": [
+					{"Source": "/srv/pgdata", "Destination": "/var/lib/postgresql/data", "Mode": "rw"}
+				],
 				"HostConfig": {
 					"RestartPolicy": {"Name": "unless-stopped"}
 				},
@@ -296,6 +305,21 @@ func TestGetContainerDetail_CLIFallback_Extended(t *testing.T) {
 		}
 		if detail.Name != "db-server" {
 			t.Errorf("expected db-server, got %q", detail.Name)
+		}
+		if detail.Created != "2026-03-01T12:00:00Z" {
+			t.Errorf("expected created timestamp, got %q", detail.Created)
+		}
+		if detail.Image != "postgres:16-alpine" {
+			t.Errorf("expected image postgres:16-alpine, got %q", detail.Image)
+		}
+		if detail.Command != "postgres -c shared_buffers=256MB" {
+			t.Errorf("expected command postgres -c shared_buffers=256MB, got %q", detail.Command)
+		}
+		if len(detail.Env) != 2 || detail.Env[0] != "POSTGRES_PASSWORD=secret" {
+			t.Errorf("unexpected env: %v", detail.Env)
+		}
+		if len(detail.Mounts) != 1 || !strings.Contains(detail.Mounts[0], "/srv/pgdata -> /var/lib/postgresql/data (rw)") {
+			t.Errorf("unexpected mounts: %v", detail.Mounts)
 		}
 		if detail.State != "running" || detail.Status != "running" || detail.Health != "unhealthy" {
 			t.Errorf("unexpected state/status/health: %+v", detail)

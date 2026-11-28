@@ -123,3 +123,88 @@ func TestRenderImagesView_HideDetails(t *testing.T) {
 		t.Errorf("expected images table row to still be rendered when HideDetails is true")
 	}
 }
+
+func TestRenderImagesView_Selection_Pagination_Filtering(t *testing.T) {
+	images := []monitor.DockerImage{
+		{ID: "img1", Repository: "repo1", Tag: "v1", InUse: true, Containers: 2, Size: 100 * 1024 * 1024},
+		{ID: "img2", Repository: "repo2", Tag: "v2", InUse: false, Dangling: true, Containers: 0, Size: 50 * 1024 * 1024},
+		{ID: "img3", Repository: "repo3", Tag: "v3", InUse: false, Dangling: false, Containers: 0, Size: 25 * 1024 * 1024},
+		{ID: "img4", Repository: "repo4", Tag: "v4", InUse: false, Containers: -1, Size: -1},
+	}
+
+	t.Run("selection and cursor badges", func(t *testing.T) {
+		selected := map[string]struct{}{
+			"img1": {},
+			"img2": {},
+		}
+		view := RenderImages(ImagesContext{
+			Images:      images,
+			SelectedIDs: selected,
+			CursorIdx:   0,
+			Width:       100,
+		})
+		if !strings.Contains(view, "2 selected") {
+			t.Errorf("expected 2 selected badge, got: %s", view)
+		}
+		if !strings.Contains(view, "►●") {
+			t.Errorf("expected marked cursor prefix ►●, got: %s", view)
+		}
+		if !strings.Contains(view, "● ") {
+			t.Errorf("expected marked prefix ●, got: %s", view)
+		}
+	})
+
+	t.Run("pagination with max rows", func(t *testing.T) {
+		view := RenderImages(ImagesContext{
+			Images:    images,
+			CursorIdx: 3,
+			MaxRows:   2,
+			Width:     100,
+		})
+		if !strings.Contains(view, "more above") {
+			t.Errorf("expected scroll up indicator in: %s", view)
+		}
+	})
+
+	t.Run("filtering and active search input", func(t *testing.T) {
+		viewSearch := RenderImages(ImagesContext{
+			Images:      images,
+			IsFiltering: true,
+			FilterQuery: "rep",
+			Width:       100,
+		})
+		if !strings.Contains(viewSearch, "[Search: rep█]") {
+			t.Errorf("expected search prompt in: %s", viewSearch)
+		}
+
+		viewFiltered := RenderImages(ImagesContext{
+			Images:           images[:1],
+			TotalImagesCount: 4,
+			FilterQuery:      "repo1",
+			Width:            100,
+		})
+		if !strings.Contains(viewFiltered, "Filter: repo1") || !strings.Contains(viewFiltered, "Found: 1 of 4") {
+			t.Errorf("expected filter query badge in: %s", viewFiltered)
+		}
+	})
+
+	t.Run("empty states for onlyUnused and search query", func(t *testing.T) {
+		viewEmptyUnused := RenderImages(ImagesContext{
+			Images:     nil,
+			OnlyUnused: true,
+			Width:      100,
+		})
+		if !strings.Contains(viewEmptyUnused, "No unused images detected") {
+			t.Errorf("expected no unused notice in: %s", viewEmptyUnused)
+		}
+
+		viewEmptySearch := RenderImages(ImagesContext{
+			Images:      nil,
+			FilterQuery: "nonexistent",
+			Width:       100,
+		})
+		if !strings.Contains(viewEmptySearch, "No images found matching") {
+			t.Errorf("expected no search match notice in: %s", viewEmptySearch)
+		}
+	})
+}

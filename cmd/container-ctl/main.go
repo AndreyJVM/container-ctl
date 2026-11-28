@@ -48,12 +48,13 @@ var (
 	isTerminal = func(fd uintptr) bool {
 		return term.IsTerminal(fd)
 	}
+	osExit = os.Exit
 )
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		os.Exit(1)
+		osExit(1)
 	}
 }
 

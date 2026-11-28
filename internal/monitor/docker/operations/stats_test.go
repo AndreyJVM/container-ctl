@@ -1,6 +1,7 @@
 package operations
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -220,4 +221,68 @@ func TestGetContainerStats_Validation(t *testing.T) {
 	if stats.MemUsageMB != 10.0 {
 		t.Errorf("expected MemUsageMB 10.0, got %.2f", stats.MemUsageMB)
 	}
+}
+
+func TestFetchContainerStats_ErrorCases(t *testing.T) {
+	t.Run("http client failure", func(t *testing.T) {
+		client := newMockHTTPClient(func(_ *http.Request) (*http.Response, error) {
+			return nil, errors.New("socket dial failed")
+		})
+		stats := FetchContainerStats(client, "c-fail")
+		if stats.MemUsageMB != 0 {
+			t.Errorf("expected empty stats on client error, got %+v", stats)
+		}
+	})
+
+	t.Run("status non-200", func(t *testing.T) {
+		client := newMockHTTPClient(func(_ *http.Request) (*http.Response, error) {
+			return mockStringResponse(http.StatusNotFound, "no such container"), nil
+		})
+		stats := FetchContainerStats(client, "c-404")
+		if stats.MemUsageMB != 0 {
+			t.Errorf("expected empty stats on 404, got %+v", stats)
+		}
+	})
+
+	t.Run("malformed json body", func(t *testing.T) {
+		client := newMockHTTPClient(func(_ *http.Request) (*http.Response, error) {
+			return mockStringResponse(http.StatusOK, "{invalid-json"), nil
+		})
+		stats := FetchContainerStats(client, "c-bad-json")
+		if stats.MemUsageMB != 0 {
+			t.Errorf("expected empty stats on bad json, got %+v", stats)
+		}
+	})
+}
+
+func TestFetchContainerInspect_ErrorCases(t *testing.T) {
+	t.Run("http client failure", func(t *testing.T) {
+		client := newMockHTTPClient(func(_ *http.Request) (*http.Response, error) {
+			return nil, errors.New("socket dial failed")
+		})
+		policy, started := FetchContainerInspect(client, "c-fail")
+		if policy != "" || started != "" {
+			t.Errorf("expected empty inspect on error, got policy=%q started=%q", policy, started)
+		}
+	})
+
+	t.Run("status non-200", func(t *testing.T) {
+		client := newMockHTTPClient(func(_ *http.Request) (*http.Response, error) {
+			return mockStringResponse(http.StatusInternalServerError, "internal server error"), nil
+		})
+		policy, started := FetchContainerInspect(client, "c-500")
+		if policy != "" || started != "" {
+			t.Errorf("expected empty inspect on 500, got policy=%q started=%q", policy, started)
+		}
+	})
+
+	t.Run("malformed json body", func(t *testing.T) {
+		client := newMockHTTPClient(func(_ *http.Request) (*http.Response, error) {
+			return mockStringResponse(http.StatusOK, "{corrupt-body"), nil
+		})
+		policy, started := FetchContainerInspect(client, "c-corrupt")
+		if policy != "" || started != "" {
+			t.Errorf("expected empty inspect on bad json, got policy=%q started=%q", policy, started)
+		}
+	})
 }

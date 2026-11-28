@@ -215,4 +215,75 @@ func TestBatchActions(t *testing.T) {
 			t.Errorf("unexpected msg: %s", msg.Message)
 		}
 	})
+
+	t.Run("empty inputs across all batch functions", func(t *testing.T) {
+		if msg := BatchStopContainers(nil)().(FinishedMsg); msg.Message != "No containers selected" {
+			t.Errorf("unexpected msg: %s", msg.Message)
+		}
+		if msg := BatchRestartContainers(nil)().(FinishedMsg); msg.Message != "No containers selected" {
+			t.Errorf("unexpected msg: %s", msg.Message)
+		}
+		if msg := BatchKillContainers(nil)().(FinishedMsg); msg.Message != "No containers selected" {
+			t.Errorf("unexpected msg: %s", msg.Message)
+		}
+		if msg := BatchRemoveContainers(nil)().(FinishedMsg); msg.Message != "No containers selected" {
+			t.Errorf("unexpected msg: %s", msg.Message)
+		}
+		if msg := BatchRemoveImages(nil, false)().(FinishedMsg); msg.Message != "No images selected" {
+			t.Errorf("unexpected msg: %s", msg.Message)
+		}
+		if msg := BatchRemoveNetworks(nil)().(FinishedMsg); msg.Message != "No networks selected" {
+			t.Errorf("unexpected msg: %s", msg.Message)
+		}
+		if msg := BatchRemoveVolumes(nil, false)().(FinishedMsg); msg.Message != "No volumes selected" {
+			t.Errorf("unexpected msg: %s", msg.Message)
+		}
+	})
+
+	t.Run("error handling across all batch functions", func(t *testing.T) {
+		stopContainerFunc = func(_ string) error { return errors.New("stop failed") }
+		restartContainerFunc = func(_ string) error { return errors.New("restart failed") }
+		killContainerFunc = func(_ string) error { return errors.New("kill failed") }
+		removeContainerFunc = func(_ string) error { return errors.New("remove failed") }
+		removeImageFunc = func(_ string, _ bool) error { return errors.New("remove image failed") }
+		removeNetworkFunc = func(_ string) error { return errors.New("remove net failed") }
+		removeVolumeFunc = func(_ string, _ bool) error { return errors.New("remove vol failed") }
+
+		cRunning := []monitor.ContainerItem{{ID: "c1", Name: "app1", State: "running"}}
+
+		msgStop := BatchStopContainers(cRunning)().(FinishedMsg)
+		if msgStop.Err == nil || !strings.Contains(msgStop.Message, "0 container(s), 1 failed") {
+			t.Errorf("expected batch stop failure, got %+v", msgStop)
+		}
+
+		msgRestart := BatchRestartContainers(cRunning)().(FinishedMsg)
+		if msgRestart.Err == nil || !strings.Contains(msgRestart.Message, "0 container(s), 1 failed") {
+			t.Errorf("expected batch restart failure, got %+v", msgRestart)
+		}
+
+		msgKill := BatchKillContainers(cRunning)().(FinishedMsg)
+		if msgKill.Err == nil || !strings.Contains(msgKill.Message, "0 container(s), 1 failed") {
+			t.Errorf("expected batch kill failure, got %+v", msgKill)
+		}
+
+		msgRemove := BatchRemoveContainers(cRunning)().(FinishedMsg)
+		if msgRemove.Err == nil || !strings.Contains(msgRemove.Message, "0 container(s), 1 failed") {
+			t.Errorf("expected batch remove failure, got %+v", msgRemove)
+		}
+
+		msgImg := BatchRemoveImages([]monitor.DockerImage{{ID: "img1"}}, false)().(FinishedMsg)
+		if msgImg.Err == nil || !strings.Contains(msgImg.Message, "0 image(s), 1 failed") {
+			t.Errorf("expected batch remove image failure, got %+v", msgImg)
+		}
+
+		msgNet := BatchRemoveNetworks([]monitor.DockerNetwork{{ID: "n1", Name: "net1"}})().(FinishedMsg)
+		if msgNet.Err == nil || !strings.Contains(msgNet.Message, "0 network(s), 1 failed") {
+			t.Errorf("expected batch remove network failure, got %+v", msgNet)
+		}
+
+		msgVol := BatchRemoveVolumes([]monitor.DockerVolume{{Name: "v1"}}, false)().(FinishedMsg)
+		if msgVol.Err == nil || !strings.Contains(msgVol.Message, "0 volume(s), 1 failed") {
+			t.Errorf("expected batch remove volume failure, got %+v", msgVol)
+		}
+	})
 }

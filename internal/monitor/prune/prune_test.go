@@ -330,6 +330,89 @@ func TestFormatPruneCLIOutput(t *testing.T) {
 	}
 }
 
+func TestPruneResources_MalformedJSON_Fallback(t *testing.T) {
+	origFinder := docker.DockerSocketFinder
+	origFactory := docker.SocketClientFactory
+	origRunner := docker.DockerCLIRunner
+	defer func() {
+		docker.DockerSocketFinder = origFinder
+		docker.SocketClientFactory = origFactory
+		docker.DockerCLIRunner = origRunner
+	}()
+
+	docker.DockerSocketFinder = func() string { return "/tmp/mock-docker.sock" }
+	docker.SocketClientFactory = func(_ string) *http.Client {
+		return newMockHTTPClient(func(_ *http.Request) (*http.Response, error) {
+			return mockStringResponse(http.StatusOK, "{malformed json"), nil
+		})
+	}
+	docker.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+		return []byte("Total reclaimed space: 10MB"), nil
+	}
+
+	// 1. Containers malformed json
+	res, err := PruneContainers()
+	if err != nil || !strings.Contains(res, "10MB") {
+		t.Fatalf("expected fallback to CLI on malformed containers json, got: %s (err: %v)", res, err)
+	}
+
+	// 2. Images malformed json
+	res, err = PruneImages()
+	if err != nil || !strings.Contains(res, "10MB") {
+		t.Fatalf("expected fallback to CLI on malformed images json, got: %s (err: %v)", res, err)
+	}
+
+	// 3. Volumes malformed json
+	res, err = PruneVolumes()
+	if err != nil || !strings.Contains(res, "10MB") {
+		t.Fatalf("expected fallback to CLI on malformed volumes json, got: %s (err: %v)", res, err)
+	}
+}
+
+func TestPruneBuildCacheSocket_EdgeCases(t *testing.T) {
+	origFactory := docker.SocketClientFactory
+	defer func() { docker.SocketClientFactory = origFactory }()
+
+	t.Run("status non-200 returns empty string", func(t *testing.T) {
+		docker.SocketClientFactory = func(_ string) *http.Client {
+			return newMockHTTPClient(func(_ *http.Request) (*http.Response, error) {
+				return mockStringResponse(http.StatusNotFound, "not found"), nil
+			})
+		}
+		res := pruneBuildCacheSocket("/tmp/mock.sock")
+		if res != "" {
+			t.Errorf("expected empty string on 404, got %q", res)
+		}
+	})
+
+	t.Run("client error returns empty string", func(t *testing.T) {
+		docker.SocketClientFactory = func(_ string) *http.Client {
+			return newMockHTTPClient(func(_ *http.Request) (*http.Response, error) {
+				return nil, errors.New("timeout")
+			})
+		}
+		res := pruneBuildCacheSocket("/tmp/mock.sock")
+		if res != "" {
+			t.Errorf("expected empty string on error, got %q", res)
+		}
+	})
+
+	t.Run("empty caches deleted list returns empty string", func(t *testing.T) {
+		docker.SocketClientFactory = func(_ string) *http.Client {
+			return newMockHTTPClient(func(_ *http.Request) (*http.Response, error) {
+				return mockJSONResponse(http.StatusOK, map[string]interface{}{
+					"CachesDeleted":  []string{},
+					"SpaceReclaimed": 0,
+				}), nil
+			})
+		}
+		res := pruneBuildCacheSocket("/tmp/mock.sock")
+		if res != "" {
+			t.Errorf("expected empty string on empty cache list, got %q", res)
+		}
+	})
+}
+
 type roundTripFunc func(req *http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {

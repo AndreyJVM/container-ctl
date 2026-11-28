@@ -409,3 +409,58 @@ func TestRenderNetworks_ConnectedContainersAndActions(t *testing.T) {
 	)
 	testutil.AssertNotContains(t, view, "Quick Actions:")
 }
+
+func TestRenderNetworks_Selection_Pagination_SearchInput(t *testing.T) {
+	nets := []monitor.DockerNetwork{
+		{ID: "net1", Name: "bridge", Driver: "bridge"},
+		{ID: "net2", Name: "host", Driver: "host"},
+		{ID: "net3", Name: "none", Driver: "null"},
+		{ID: "net4", Name: "custom", Driver: "bridge"},
+	}
+
+	t.Run("selection badges and row markers", func(t *testing.T) {
+		selected := map[string]struct{}{
+			"net1": {},
+			"net2": {},
+		}
+		view := RenderNetworks(NetworksContext{
+			Networks:    nets,
+			SelectedIDs: selected,
+			CursorIdx:   0,
+			Width:       100,
+		})
+		if !strings.Contains(view, "2 selected") {
+			t.Errorf("expected 2 selected badge, got: %s", view)
+		}
+		if !strings.Contains(view, "►●") {
+			t.Errorf("expected marked cursor prefix ►●, got: %s", view)
+		}
+		if !strings.Contains(view, "● ") {
+			t.Errorf("expected marked prefix ●, got: %s", view)
+		}
+	})
+
+	t.Run("active search input prompt", func(t *testing.T) {
+		view := RenderNetworks(NetworksContext{
+			Networks:    nets,
+			IsFiltering: true,
+			FilterQuery: "cust",
+			Width:       100,
+		})
+		if !strings.Contains(view, "[Search: cust█]") {
+			t.Errorf("expected search prompt in: %s", view)
+		}
+	})
+
+	t.Run("pagination with max rows and hints", func(t *testing.T) {
+		view := RenderNetworks(NetworksContext{
+			Networks:  nets,
+			CursorIdx: 3,
+			MaxRows:   2,
+			Width:     100,
+		})
+		if !strings.Contains(view, "more above") {
+			t.Errorf("expected scroll up indicator in: %s", view)
+		}
+	})
+}

@@ -141,3 +141,61 @@ func TestRenderRemoveVolumeBatch(t *testing.T) {
 		t.Errorf("expected force removal warning, got: %s", view)
 	}
 }
+
+func TestRenderRemoveBatch_LargeListAndUnusedWarnings(t *testing.T) {
+	t.Run("containers > 5 items truncation", func(t *testing.T) {
+		items := make([]monitor.ContainerItem, 7)
+		for i := range items {
+			items[i] = monitor.ContainerItem{ID: string(rune('a' + i)), Name: "cont-" + string(rune('a'+i))}
+		}
+		view := RenderRemoveContainerBatch(items)
+		if !strings.Contains(view, "(+2 more)") {
+			t.Errorf("expected truncation hint (+2 more), got: %s", view)
+		}
+	})
+
+	t.Run("images > 5 items truncation and unused warning", func(t *testing.T) {
+		items := make([]monitor.DockerImage, 7)
+		for i := range items {
+			items[i] = monitor.DockerImage{ID: "img" + string(rune('0'+i)), Repository: "<none>", Tag: "<none>"}
+		}
+		view := RenderRemoveImageBatch(items, false)
+		if !strings.Contains(view, "(+2 more)") {
+			t.Errorf("expected truncation hint (+2 more), got: %s", view)
+		}
+		if !strings.Contains(view, "permanently deleted (docker rmi)") {
+			t.Errorf("expected permanent delete warning, got: %s", view)
+		}
+		if !strings.Contains(view, "img0") {
+			t.Errorf("expected fallback to ID for untagged image, got: %s", view)
+		}
+	})
+
+	t.Run("networks > 5 items and 0 container warning", func(t *testing.T) {
+		items := make([]monitor.DockerNetwork, 7)
+		for i := range items {
+			items[i] = monitor.DockerNetwork{ID: "net" + string(rune('0'+i)), Name: "net-" + string(rune('0'+i))}
+		}
+		view := RenderRemoveNetworkBatch(items, 0)
+		if !strings.Contains(view, "(+2 more)") {
+			t.Errorf("expected truncation hint (+2 more), got: %s", view)
+		}
+		if !strings.Contains(view, "permanently deleted (docker network rm)") {
+			t.Errorf("expected permanent delete warning, got: %s", view)
+		}
+	})
+
+	t.Run("volumes > 5 items and unused warning", func(t *testing.T) {
+		items := make([]monitor.DockerVolume, 7)
+		for i := range items {
+			items[i] = monitor.DockerVolume{Name: "vol-" + string(rune('0'+i))}
+		}
+		view := RenderRemoveVolumeBatch(items, false)
+		if !strings.Contains(view, "(+2 more)") {
+			t.Errorf("expected truncation hint (+2 more), got: %s", view)
+		}
+		if !strings.Contains(view, "permanently deleted (docker volume rm)") {
+			t.Errorf("expected permanent delete warning, got: %s", view)
+		}
+	})
+}

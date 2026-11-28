@@ -556,3 +556,81 @@ ui:
 		t.Errorf("expected overridden tab 5, got %d", cfgOverridden.initialTab)
 	}
 }
+
+func TestMain_Success(t *testing.T) {
+	origArgs := os.Args
+	defer func() { os.Args = origArgs }()
+
+	os.Args = []string{"container-ctl", "--version"}
+	main()
+}
+
+func TestMain_Error(t *testing.T) {
+	origArgs := os.Args
+	origExit := osExit
+	defer func() {
+		os.Args = origArgs
+		osExit = origExit
+	}()
+
+	var exitCode int
+	osExit = func(code int) {
+		exitCode = code
+	}
+
+	os.Args = []string{"container-ctl", "--invalid-unknown-flag"}
+	main()
+
+	if exitCode != 1 {
+		t.Errorf("expected exit code 1 on error, got %d", exitCode)
+	}
+}
+
+func TestRun_InteractiveSession_Success(t *testing.T) {
+	yamlContent := `
+interval: 2s
+initial_tab: 2
+show_swarm: true
+docker:
+  socket_path: /custom-test.sock
+ui:
+  only_unused_images: true
+  default_sort: cpu
+modules:
+  docker:
+    enabled: true
+`
+	tmpFile, err := os.CreateTemp("", "container-ctl-run-*.yaml")
+	if err != nil {
+		t.Fatalf("temp file error: %v", err)
+	}
+	defer os.Remove(tmpFile.Name())
+	_, _ = tmpFile.WriteString(yamlContent)
+	_ = tmpFile.Close()
+
+	origIsTerm := isTerminal
+	origRunProg := runProgram
+	defer func() {
+		isTerminal = origIsTerm
+		runProgram = origRunProg
+	}()
+
+	isTerminal = func(_ uintptr) bool { return true }
+	programCalled := false
+	runProgram = func(model tea.Model) error {
+		programCalled = true
+		if model == nil {
+			t.Errorf("expected non-nil model passed to runProgram")
+		}
+		return nil
+	}
+
+	var stdout, stderr bytes.Buffer
+	err = run([]string{"-c", tmpFile.Name(), "--show-swarm"}, &stdout, &stderr)
+	if err != nil {
+		t.Fatalf("unexpected error running interactive session: %v", err)
+	}
+	if !programCalled {
+		t.Errorf("expected runProgram to be called")
+	}
+}

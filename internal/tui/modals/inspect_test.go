@@ -317,3 +317,61 @@ func TestBuildVolumeInspectLines(t *testing.T) {
 		t.Errorf("expected raw JSON separator in inspect lines, got: %s", fullText)
 	}
 }
+
+func TestBuildNetworkInspectLines_Minimal(t *testing.T) {
+	net := monitor.DockerNetwork{
+		ID:     "net-minimal",
+		Name:   "minimal-net",
+		Driver: "bridge",
+		Scope:  "local",
+		// Empty created, subnet, gateway, iprange, ipamdriver
+		Internal:   false,
+		Attachable: false,
+		Ingress:    true,
+		EnableIPv6: false,
+		Containers: 0,
+		ConnectedContainers: []string{
+			"simple-container",
+		},
+	}
+
+	lines := BuildNetworkInspectLines(net, "")
+	fullText := strings.Join(lines, "\n")
+
+	if !strings.Contains(fullText, "external (access enabled)") {
+		t.Errorf("expected external flag in: %s", fullText)
+	}
+	if !strings.Contains(fullText, "ingress") {
+		t.Errorf("expected ingress flag in: %s", fullText)
+	}
+	if !strings.Contains(fullText, "disabled") {
+		t.Errorf("expected disabled IPv6 in: %s", fullText)
+	}
+	if !strings.Contains(fullText, "simple-container") {
+		t.Errorf("expected connected container in: %s", fullText)
+	}
+	if strings.Contains(fullText, "── RAW DOCKER INSPECT JSON ──") {
+		t.Errorf("expected no raw JSON separator when empty, got: %s", fullText)
+	}
+}
+
+func TestBuildVolumeInspectLines_Minimal(t *testing.T) {
+	vol := monitor.DockerVolume{
+		Name:       "unused_volume",
+		Driver:     "local",
+		Scope:      "local",
+		Mountpoint: "/mnt/vol",
+		Size:       -1,
+		RefCount:   0,
+	}
+
+	lines := BuildVolumeInspectLines(vol, "")
+	fullText := strings.Join(lines, "\n")
+
+	if !strings.Contains(fullText, "unused (reclaimable)") {
+		t.Errorf("expected unused reclaimable status in: %s", fullText)
+	}
+	if !strings.Contains(fullText, "Not mounted by any container") {
+		t.Errorf("expected not mounted message in: %s", fullText)
+	}
+}
