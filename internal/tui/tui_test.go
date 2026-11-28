@@ -849,3 +849,39 @@ func TestBrowserOpener_Default(t *testing.T) {
 	// defaultBrowserOpener executes without panic
 	_ = defaultBrowserOpener("http://localhost:8080")
 }
+
+func TestTickCmd_DefaultDuration(t *testing.T) {
+	cmdZero := tickCmd(0)
+	if cmdZero == nil {
+		t.Errorf("expected non-nil cmd for duration 0")
+	}
+
+	cmdNegative := tickCmd(-5 * time.Second)
+	if cmdNegative == nil {
+		t.Errorf("expected non-nil cmd for negative duration")
+	}
+}
+
+func TestModel_FetchAllData_NilRegistry(t *testing.T) {
+	m := newFastTestModel()
+	m.registry = nil
+
+	origFetch := fetchDockerData
+	defer func() { fetchDockerData = origFetch }()
+
+	called := false
+	fetchDockerData = func() dataFetchedMsg {
+		called = true
+		return dataFetchedMsg{
+			DockerInfo: monitor.DockerSummary{Status: "ok"},
+		}
+	}
+
+	m.fetchAllData()
+	if !called {
+		t.Errorf("expected fetchDockerData to be called when registry is nil")
+	}
+	if m.dockerInfo.Status != "ok" {
+		t.Errorf("expected status 'ok', got %s", m.dockerInfo.Status)
+	}
+}

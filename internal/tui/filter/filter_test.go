@@ -209,3 +209,72 @@ func TestContainerStatusScore(t *testing.T) {
 		}
 	}
 }
+
+func TestFilterContainers_SecondarySortAndMatches(t *testing.T) {
+	// 1. Equal CPU -> secondary sort by name
+	equalCPU := []monitor.ContainerItem{
+		{Name: "zebra", CPUPerc: 25.0},
+		{Name: "alpha", CPUPerc: 25.0},
+	}
+	sortedCPU := Containers(equalCPU, "", SortCPU)
+	if sortedCPU[0].Name != "alpha" || sortedCPU[1].Name != "zebra" {
+		t.Errorf("expected secondary sort by name for equal CPU, got: %+v", sortedCPU)
+	}
+
+	// 2. Equal Mem -> secondary sort by name
+	equalMem := []monitor.ContainerItem{
+		{Name: "zebra", MemUsageMB: 256.0},
+		{Name: "alpha", MemUsageMB: 256.0},
+	}
+	sortedMem := Containers(equalMem, "", SortMem)
+	if sortedMem[0].Name != "alpha" || sortedMem[1].Name != "zebra" {
+		t.Errorf("expected secondary sort by name for equal Mem, got: %+v", sortedMem)
+	}
+
+	// 3. Equal Status -> secondary sort by name
+	equalStatus := []monitor.ContainerItem{
+		{Name: "zebra", State: "running", Health: "healthy"},
+		{Name: "alpha", State: "running", Health: "healthy"},
+	}
+	sortedStatus := Containers(equalStatus, "", SortStatus)
+	if sortedStatus[0].Name != "alpha" || sortedStatus[1].Name != "zebra" {
+		t.Errorf("expected secondary sort by name for equal Status score, got: %+v", sortedStatus)
+	}
+
+	// 4. Query match by compose project and health
+	items := []monitor.ContainerItem{
+		{Name: "worker", ComposeProject: "shop-stack", Health: "unhealthy"},
+	}
+	if len(Containers(items, "shop-stack", SortDefault)) != 1 {
+		t.Errorf("expected match by compose project 'shop-stack'")
+	}
+	if len(Containers(items, "unhealthy", SortDefault)) != 1 {
+		t.Errorf("expected match by health 'unhealthy'")
+	}
+}
+
+func TestFilterCompose_ServiceMatches(t *testing.T) {
+	projects := []monitor.ComposeProject{
+		{
+			Name: "billing",
+			Services: []monitor.ComposeService{
+				{Name: "stripe-webhook", Image: "internal/stripe:v2"},
+			},
+		},
+	}
+
+	// Match by service name
+	if res := Compose(projects, "stripe-webhook"); len(res) != 1 || res[0].Name != "billing" {
+		t.Errorf("expected match by compose service name, got: %+v", res)
+	}
+
+	// Match by service image
+	if res := Compose(projects, "internal/stripe"); len(res) != 1 || res[0].Name != "billing" {
+		t.Errorf("expected match by compose service image, got: %+v", res)
+	}
+
+	// No match
+	if res := Compose(projects, "nonexistent"); len(res) != 0 {
+		t.Errorf("expected 0 matches for nonexistent query, got: %+v", res)
+	}
+}

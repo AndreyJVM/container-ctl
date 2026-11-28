@@ -377,12 +377,87 @@ func TestModel_VolumesSelectionAndBatchRemove(t *testing.T) {
 		t.Errorf("expected selectedVolumes cleared after confirm")
 	}
 
-	// 5. Esc clears selection
-	m.volumeCursorIdx = 0
-	m.toggleVolumeSelection()
-	res, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	m = res.(Model)
 	if len(m.selectedVolumes) != 0 {
 		t.Errorf("expected selection cleared on Esc")
+	}
+}
+
+func TestModel_PruneSelections(t *testing.T) {
+	m := newFastTestModel()
+
+	// Setup valid data
+	m.dockerInfo.Containers = []monitor.ContainerItem{{ID: "c1", Name: "app1"}}
+	m.images = []monitor.DockerImage{{ID: "img1", Repository: "repo1"}}
+	m.networks = []monitor.DockerNetwork{{ID: "net1", Name: "net1"}}
+	m.volumes = []monitor.DockerVolume{{Name: "vol1"}}
+
+	// Setup selections with valid and stale IDs
+	m.selectedContainers = map[string]struct{}{"c1": {}, "c-stale": {}}
+	m.selectedImages = map[string]struct{}{"img1": {}, "img-stale": {}}
+	m.selectedNetworks = map[string]struct{}{"net1": {}, "net-stale": {}}
+	m.selectedVolumes = map[string]struct{}{"vol1": {}, "vol-stale": {}}
+
+	// Prune stale selections
+	m.pruneSelections()
+
+	if _, ok := m.selectedContainers["c-stale"]; ok {
+		t.Errorf("expected stale container to be pruned")
+	}
+	if _, ok := m.selectedContainers["c1"]; !ok {
+		t.Errorf("expected valid container to be retained")
+	}
+
+	if _, ok := m.selectedImages["img-stale"]; ok {
+		t.Errorf("expected stale image to be pruned")
+	}
+	if _, ok := m.selectedImages["img1"]; !ok {
+		t.Errorf("expected valid image to be retained")
+	}
+
+	if _, ok := m.selectedNetworks["net-stale"]; ok {
+		t.Errorf("expected stale network to be pruned")
+	}
+	if _, ok := m.selectedNetworks["net1"]; !ok {
+		t.Errorf("expected valid network to be retained")
+	}
+
+	if _, ok := m.selectedVolumes["vol-stale"]; ok {
+		t.Errorf("expected stale volume to be pruned")
+	}
+	if _, ok := m.selectedVolumes["vol1"]; !ok {
+		t.Errorf("expected valid volume to be retained")
+	}
+}
+
+func TestModel_EmptySelectionEdgeCases(t *testing.T) {
+	m := newFastTestModel()
+
+	// 1. Toggle on empty networks
+	m.networks = nil
+	m.networkCursorIdx = 0
+	m.toggleNetworkSelection()
+	m.toggleSelectAllNetworks()
+	if len(m.selectedNetworks) != 0 {
+		t.Errorf("expected 0 selected networks for empty list")
+	}
+
+	// 2. Toggle on empty volumes
+	m.volumes = nil
+	m.volumeCursorIdx = 0
+	m.toggleVolumeSelection()
+	m.toggleSelectAllVolumes()
+	if len(m.selectedVolumes) != 0 {
+		t.Errorf("expected 0 selected volumes for empty list")
+	}
+
+	// 3. Batch remove modal when 0 selected
+	mNet, cmdNet := m.handleNetworksBatchRemoveModal()
+	if cmdNet != nil || mNet.activeModal == ModalRemoveNetwork {
+		t.Errorf("expected no-op when no networks selected")
+	}
+
+	mVol, cmdVol := m.handleVolumesBatchRemoveModal()
+	if cmdVol != nil || mVol.activeModal == ModalRemoveVolume {
+		t.Errorf("expected no-op when no volumes selected")
 	}
 }

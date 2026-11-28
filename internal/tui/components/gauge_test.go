@@ -67,11 +67,24 @@ func TestRenderGauge(t *testing.T) {
 	if !strings.HasPrefix(running1, "[█") {
 		t.Errorf("expected at least 1 filled block for 1%%, got: %s", running1)
 	}
+
+	// RenderGauge with clamped > 100% and 1%
+	runningGauge1 := RenderGauge(1.0, 10, true)
+	if !strings.Contains(runningGauge1, "█") {
+		t.Errorf("expected filled block in RenderGauge for 1%%, got: %s", runningGauge1)
+	}
+	runningGaugeOver := RenderGauge(150.0, 10, true)
+	if !strings.Contains(runningGaugeOver, "██████████") {
+		t.Errorf("expected all filled blocks for 150%%, got: %s", runningGaugeOver)
+	}
 }
 
 func TestRenderPlainGauge(t *testing.T) {
 	if RenderPlainGauge(50.0, 0, true) != "" {
 		t.Error("expected empty string for 0 width")
+	}
+	if RenderPlainGauge(50.0, -3, true) != "" {
+		t.Error("expected empty string for negative width")
 	}
 	stopped := RenderPlainGauge(50.0, 5, false)
 	if stopped != "[─────]" {
@@ -80,6 +93,10 @@ func TestRenderPlainGauge(t *testing.T) {
 	half := RenderPlainGauge(50.0, 6, true)
 	if half != "[███░░░]" {
 		t.Errorf("expected [███░░░], got: %s", half)
+	}
+	over := RenderPlainGauge(120.0, 5, true)
+	if over != "[█████]" {
+		t.Errorf("expected [█████] for 120%%, got: %s", over)
 	}
 }
 

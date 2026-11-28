@@ -633,3 +633,48 @@ func TestValidate_EmptyModuleName(t *testing.T) {
 		t.Errorf("expected error for empty module name in config, got nil")
 	}
 }
+
+func TestInitConfigFile_DefaultPath(t *testing.T) {
+	tempHome := t.TempDir()
+	origHome := os.Getenv("HOME")
+	defer os.Setenv("HOME", origHome)
+	os.Setenv("HOME", tempHome)
+
+	// 1. Initialize with empty destPath -> resolves to tempHome/.config/container-ctl/config.yaml
+	path, err := InitConfigFile("", false)
+	if err != nil {
+		t.Fatalf("unexpected error initializing config in default path: %v", err)
+	}
+	expected := filepath.Join(tempHome, ".config", "container-ctl", ConfigFileName)
+	if path != expected {
+		t.Errorf("expected path %s, got %s", expected, path)
+	}
+
+	// 2. Second attempt without overwrite should error
+	_, err = InitConfigFile("", false)
+	if err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Errorf("expected already exists error, got: %v", err)
+	}
+
+	// 3. Third attempt with overwrite should succeed
+	pathOverwritten, err := InitConfigFile("", true)
+	if err != nil {
+		t.Fatalf("unexpected error on overwrite: %v", err)
+	}
+	if pathOverwritten != expected {
+		t.Errorf("expected path %s, got %s", expected, pathOverwritten)
+	}
+
+	// 4. Directory creation failure
+	_, err = InitConfigFile("/dev/null/cannot_create_dir/config.yaml", false)
+	if err == nil {
+		t.Errorf("expected error when directory creation fails")
+	}
+
+	// 5. Empty HOME directory error
+	os.Setenv("HOME", "")
+	_, err = InitConfigFile("", false)
+	if err == nil {
+		t.Errorf("expected error when HOME cannot be resolved")
+	}
+}

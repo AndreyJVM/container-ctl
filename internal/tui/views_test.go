@@ -1090,3 +1090,74 @@ func TestVirtualScrollingWindowing_50Containers(t *testing.T) {
 		t.Errorf("expected footer Quit in viewBottom")
 	}
 }
+
+func TestModel_RenderRemoveModals_SingleAndBatch(t *testing.T) {
+	m := newFastTestModel()
+	m.width = 100
+	m.height = 30
+
+	// 1. Container: Single vs Batch
+	m.activeModal = ModalRemoveContainer
+	m.removeContainerTargetName = "api-server"
+	m.removeContainerTargetID = "c12345"
+	m.removeContainerBatch = nil
+	vSingleCont := m.View()
+	if !strings.Contains(vSingleCont, "CONFIRM CONTAINER REMOVAL") || !strings.Contains(vSingleCont, "api-server") {
+		t.Errorf("expected single container remove modal in View, got: %s", vSingleCont)
+	}
+
+	m.removeContainerBatch = []monitor.ContainerItem{{ID: "c1", Name: "app1"}, {ID: "c2", Name: "app2"}}
+	vBatchCont := m.View()
+	if !strings.Contains(vBatchCont, "CONFIRM REMOVAL OF 2 CONTAINERS") {
+		t.Errorf("expected batch container remove modal in View, got: %s", vBatchCont)
+	}
+
+	// 2. Image: Single vs Batch
+	m.activeModal = ModalRemoveImage
+	m.removeImageTargetName = "nginx:alpine"
+	m.removeImageTargetID = "img123"
+	m.removeImageBatch = nil
+	vSingleImg := m.View()
+	if !strings.Contains(vSingleImg, "CONFIRM IMAGE REMOVAL") || !strings.Contains(vSingleImg, "nginx:alpine") {
+		t.Errorf("expected single image remove modal in View, got: %s", vSingleImg)
+	}
+
+	m.removeImageBatch = []monitor.DockerImage{{ID: "img1", Repository: "repo1"}, {ID: "img2", Repository: "repo2"}}
+	vBatchImg := m.View()
+	if !strings.Contains(vBatchImg, "CONFIRM REMOVAL OF 2 IMAGES") {
+		t.Errorf("expected batch image remove modal in View, got: %s", vBatchImg)
+	}
+
+	// 3. Network: Single vs Batch
+	m.activeModal = ModalRemoveNetwork
+	m.removeNetworkTargetName = "custom-net"
+	m.removeNetworkTargetID = "net123"
+	m.removeNetworkContainersCount = 1
+	m.removeNetworkBatch = nil
+	vSingleNet := m.View()
+	if !strings.Contains(vSingleNet, "CONFIRM NETWORK REMOVAL") || !strings.Contains(vSingleNet, "custom-net") {
+		t.Errorf("expected single network remove modal in View, got: %s", vSingleNet)
+	}
+
+	m.removeNetworkBatch = []monitor.DockerNetwork{{ID: "net1", Name: "net1"}, {ID: "net2", Name: "net2"}}
+	vBatchNet := m.View()
+	if !strings.Contains(vBatchNet, "CONFIRM REMOVAL OF 2 NETWORKS") {
+		t.Errorf("expected batch network remove modal in View, got: %s", vBatchNet)
+	}
+
+	// 4. Volume: Single vs Batch
+	m.activeModal = ModalRemoveVolume
+	m.removeVolumeTargetName = "custom-vol"
+	m.removeVolumeTargetInUse = false
+	m.removeVolumeBatch = nil
+	vSingleVol := m.View()
+	if !strings.Contains(vSingleVol, "CONFIRM VOLUME REMOVAL") || !strings.Contains(vSingleVol, "custom-vol") {
+		t.Errorf("expected single volume remove modal in View, got: %s", vSingleVol)
+	}
+
+	m.removeVolumeBatch = []monitor.DockerVolume{{Name: "vol1"}, {Name: "vol2"}}
+	vBatchVol := m.View()
+	if !strings.Contains(vBatchVol, "CONFIRM REMOVAL OF 2 VOLUMES") {
+		t.Errorf("expected batch volume remove modal in View, got: %s", vBatchVol)
+	}
+}
