@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -118,25 +117,32 @@ func GetDockerNetworks() ([]types.DockerNetwork, error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), engine.DefaultDockerTimeout)
 	defer cancel()
-	format := "{{.ID}}|{{.Name}}|{{.Driver}}|{{.Scope}}|{{.Internal}}|{{.Labels}}"
-	out, err := engine.DockerCLIRunner(ctx, "network", "ls", "--no-trunc", "--format", format)
+	out, err := engine.DockerCLIRunner(ctx, "network", "ls", "--no-trunc", "--format", "{{json .}}")
 	if err != nil {
-		return nil, fmt.Errorf("failed to list Docker networks: %w", err)
+		return nil, engine.FormatCLIError("list Docker networks", "", out, err)
 	}
 
-	var networks []types.DockerNetwork
-	for _, line := range NonEmptyLines(string(out)) {
-		parts := strings.SplitN(line, "|", 6)
-		if len(parts) != 6 {
-			continue
-		}
+	rawCLI, err := decodeJSONLines[struct {
+		ID       string     `json:"ID"`
+		Name     string     `json:"Name"`
+		Driver   string     `json:"Driver"`
+		Scope    string     `json:"Scope"`
+		Internal flexBool   `json:"Internal"`
+		Labels   flexLabels `json:"Labels"`
+	}](out)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse Docker networks JSON: %w", err)
+	}
+
+	networks := make([]types.DockerNetwork, 0, len(rawCLI))
+	for _, item := range rawCLI {
 		networks = append(networks, types.DockerNetwork{
-			ID:             TruncateResourceID(parts[0]),
-			Name:           parts[1],
-			Driver:         parts[2],
-			Scope:          parts[3],
-			Internal:       ParseBool(parts[4]),
-			ComposeProject: LabelValue(parts[5], types.ComposeProjectLabel),
+			ID:             TruncateResourceID(item.ID),
+			Name:           item.Name,
+			Driver:         item.Driver,
+			Scope:          item.Scope,
+			Internal:       bool(item.Internal),
+			ComposeProject: item.Labels.Get(types.ComposeProjectLabel),
 		})
 	}
 	return networks, nil
@@ -149,41 +155,48 @@ func GetNetworkInspectJSON(idOrName string) (string, error) {
 		return "", fmt.Errorf("network identifier cannot be empty")
 	}
 
+	if sockPath := engine.DockerSocketFinder(); sockPath != "" {
+		if formatted, ok := inspectNetworkViaSocket(sockPath, idOrName); ok {
+			return formatted, nil
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), engine.DefaultDockerTimeout)
+	defer cancel()
+	out, err := engine.DockerCLIRunner(ctx, "network", "inspect", idOrName)
+	if err == nil && len(out) > 0 {
+		return formatIndentedJSON(out), nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("network not found: %s (%w)", idOrName, err)
+	}
+	return "", fmt.Errorf("network not found: %s", idOrName)
+}
+
+func inspectNetworkViaSocket(sockPath, idOrName string) (string, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), engine.DefaultDockerTimeout)
 	defer cancel()
 
-	if sockPath := engine.DockerSocketFinder(); sockPath != "" {
-		client := engine.SocketClientFactory(sockPath)
-		endpoint := fmt.Sprintf("http://localhost/networks/%s", url.PathEscape(idOrName))
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-		if err == nil {
-			resp, err := client.Do(req)
-			if err == nil {
-				defer resp.Body.Close()
-				if resp.StatusCode == http.StatusOK {
-					body, err := io.ReadAll(resp.Body)
-					if err == nil && len(body) > 0 {
-						var pretty bytes.Buffer
-						if err := json.Indent(&pretty, body, "", "  "); err == nil {
-							return pretty.String(), nil
-						}
-						return string(body), nil
-					}
-				}
-			}
-		}
+	client := engine.SocketClientFactory(sockPath)
+	endpoint := fmt.Sprintf("http://localhost/networks/%s", url.PathEscape(idOrName))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", false
 	}
-
-	out, err := engine.DockerCLIRunner(ctx, "network", "inspect", idOrName)
-	if err == nil && len(out) > 0 {
-		var pretty bytes.Buffer
-		if err := json.Indent(&pretty, out, "", "  "); err == nil {
-			return pretty.String(), nil
-		}
-		return string(out), nil
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", false
 	}
+	defer resp.Body.Close()
 
-	return "", fmt.Errorf("network not found: %s", idOrName)
+	if resp.StatusCode != http.StatusOK {
+		return "", false
+	}
+	body, err := engine.ReadLimited(resp.Body, engine.MaxAPIResponseBytes)
+	if err != nil || len(body) == 0 {
+		return "", false
+	}
+	return formatIndentedJSON(body), true
 }
 
 // RemoveDockerNetwork removes a Docker network by ID or name.
@@ -193,29 +206,47 @@ func RemoveDockerNetwork(idOrName string) error {
 		return fmt.Errorf("network identifier cannot be empty")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), engine.DefaultDockerTimeout)
-	defer cancel()
-
 	if sockPath := engine.DockerSocketFinder(); sockPath != "" {
-		client := engine.SocketClientFactory(sockPath)
-		endpoint := fmt.Sprintf("http://localhost/networks/%s", url.PathEscape(idOrName))
-		req, err := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint, nil)
-		if err == nil {
-			resp, err := client.Do(req)
-			if err == nil {
-				defer resp.Body.Close()
-				if resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusOK {
-					return nil
-				}
-				body, _ := io.ReadAll(resp.Body)
-				return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))
-			}
+		if handled, err := removeDockerNetworkViaSocket(sockPath, idOrName); handled {
+			return err
 		}
 	}
 
+	ctx, cancel := context.WithTimeout(context.Background(), engine.DefaultDockerTimeout)
+	defer cancel()
 	out, err := engine.DockerCLIRunner(ctx, "network", "rm", idOrName)
 	if err != nil {
-		return fmt.Errorf("%s", strings.TrimSpace(string(out)))
+		return engine.FormatCLIError("remove network", idOrName, out, err)
 	}
 	return nil
+}
+
+func removeDockerNetworkViaSocket(sockPath, idOrName string) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), engine.DefaultDockerTimeout)
+	defer cancel()
+
+	client := engine.SocketClientFactory(sockPath)
+	endpoint := fmt.Sprintf("http://localhost/networks/%s", url.PathEscape(idOrName))
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint, nil)
+	if err != nil {
+		return false, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusOK {
+		return true, nil
+	}
+	return true, engine.ReadHTTPError(resp)
+}
+
+func formatIndentedJSON(raw []byte) string {
+	var pretty bytes.Buffer
+	if err := json.Indent(&pretty, raw, "", "  "); err == nil {
+		return pretty.String()
+	}
+	return string(raw)
 }

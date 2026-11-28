@@ -211,6 +211,9 @@ func run(args []string, stdout, stderr io.Writer) error {
 		} else {
 			fmt.Fprintf(stdout, "# Configuration using defaults/environment\n")
 		}
+		for _, w := range cfg.appConfig.Warnings {
+			fmt.Fprintf(stdout, "# Warning: %s\n", w)
+		}
 		fmt.Fprintf(stdout, "interval: %v\n", cfg.appConfig.Interval)
 		fmt.Fprintf(stdout, "initial_tab: %s (%d)\n", configPkg.TabName(cfg.appConfig.InitialTab), cfg.appConfig.InitialTab)
 		fmt.Fprintf(stdout, "show_swarm: %t\n", cfg.appConfig.ShowSwarm)
@@ -230,8 +233,13 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return errors.New("container-ctl requires an interactive terminal (TTY)")
 	}
 
-	if cfg.appConfig != nil && cfg.appConfig.Docker.SocketPath != "" {
-		monitor.SetCustomSocketPath(cfg.appConfig.Docker.SocketPath)
+	if cfg.appConfig != nil {
+		for _, w := range cfg.appConfig.Warnings {
+			fmt.Fprintf(stderr, "Warning: %s\n", w)
+		}
+		if cfg.appConfig.Docker.SocketPath != "" {
+			monitor.SetCustomSocketPath(cfg.appConfig.Docker.SocketPath)
+		}
 	}
 
 	var opts []tui.ModelOption

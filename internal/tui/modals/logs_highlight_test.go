@@ -93,3 +93,27 @@ func TestHighlightLogLine_SearchHighlight(t *testing.T) {
 		t.Errorf("expected plain output without query to preserve text")
 	}
 }
+
+func TestCompileLogMatcher_CacheAndReuse(t *testing.T) {
+	_, re1, ok1 := CompileLogMatcher(`cache_probe_\d+`)
+	_, re2, ok2 := CompileLogMatcher(`  cache_probe_\d+  `)
+	if !ok1 || !ok2 || re1 == nil || re2 == nil {
+		t.Fatalf("expected valid regex matchers")
+	}
+	if re1 != re2 {
+		t.Errorf("expected cached *regexp.Regexp pointer to be reused, got %p vs %p", re1, re2)
+	}
+
+	lm := NewLogMatcher("  WARN|ERR  ")
+	if lm.Query != "WARN|ERR" || !lm.IsRegex || lm.Match == nil {
+		t.Fatalf("unexpected LogMatcher: %+v", lm)
+	}
+	lines := []string{"INFO ok", "WARN low disk", "ERR crash"}
+	if got := CountMatchingLogsWithMatcher(lines, lm); got != 2 {
+		t.Errorf("expected 2 matches, got %d", got)
+	}
+	rendered := RenderLogsWithMatcher(lines, 0, "app", "c1", 80, lm, false)
+	if !strings.Contains(rendered, "2 matches") {
+		t.Errorf("expected 2 matches badge in rendered logs, got: %s", rendered)
+	}
+}

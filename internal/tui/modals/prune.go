@@ -17,11 +17,18 @@ const (
 
 // RenderPrune renders the Docker resource pruning menu and confirmation modal.
 func RenderPrune(usage monitor.DockerDiskUsage, usageErr string, confirmStep int) string {
+	return RenderPruneState(usage, usageErr, confirmStep, false)
+}
+
+// RenderPruneState renders the Docker resource pruning menu with an optional async loading indicator.
+func RenderPruneState(usage monitor.DockerDiskUsage, usageErr string, confirmStep int, loading bool) string {
 	var s strings.Builder
 
 	s.WriteString(theme.TitleStyle.Render("CLEANUP & PRUNE DOCKER RESOURCES") + "\n\n")
 
-	if usageErr != "" {
+	if loading && usageErr == "" {
+		s.WriteString(fmt.Sprintf("  %s %s\n\n", theme.DimStyle.Render("Status:"), theme.DimStyle.Render("Loading disk usage...")))
+	} else if usageErr != "" {
 		s.WriteString(fmt.Sprintf("  %s %s\n\n", theme.DimStyle.Render("Status:"), theme.RedStyle.Render(usageErr)))
 	} else {
 		s.WriteString(renderPruneUsageTable(usage))

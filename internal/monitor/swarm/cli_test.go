@@ -23,28 +23,41 @@ func TestParseSwarmCLIInfo(t *testing.T) {
 }
 
 func TestParseSwarmCLINodes(t *testing.T) {
-	output := "node1234567890\thost-1\tmanager\tready\tactive\tLeader\nworker123456789\thost-2\tworker\tdown\tdrain\t\n\n"
-	nodes := parseSwarmCLINodes(output)
+	output := `{"ID":"node1234567890","Hostname":"host-1","Status":"Ready","Availability":"Active","ManagerStatus":"Leader"}` + "\n" +
+		`{"ID":"worker123456789","Hostname":"host-2","Status":"Down","Availability":"Drain","ManagerStatus":""}` + "\n\n"
+	nodes, err := parseSwarmCLINodes(output)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	if len(nodes) != 2 {
 		t.Fatalf("expected 2 nodes, got %d", len(nodes))
 	}
-	if nodes[0].ID != "node12345678" || nodes[0].Hostname != "host-1" || !nodes[0].IsLeader {
+	if nodes[0].ID != "node12345678" || nodes[0].Hostname != "host-1" || nodes[0].Role != "manager" || !nodes[0].IsLeader {
 		t.Errorf("unexpected leader node: %+v", nodes[0])
 	}
 	if nodes[1].ID != "worker123456" || nodes[1].Role != "worker" || nodes[1].IsLeader {
 		t.Errorf("unexpected worker node: %+v", nodes[1])
 	}
 
-	// Empty and incomplete lines
-	emptyNodes := parseSwarmCLINodes("   \n\nincomplete\tfield\n")
-	if len(emptyNodes) != 0 {
-		t.Errorf("expected 0 nodes for malformed input, got %d", len(emptyNodes))
+	// Empty input returns nil without error
+	emptyNodes, err := parseSwarmCLINodes("   \n\n")
+	if err != nil || len(emptyNodes) != 0 {
+		t.Errorf("expected (0, nil) for empty input, got (%d, %v)", len(emptyNodes), err)
+	}
+
+	// Malformed JSON returns error
+	if _, err := parseSwarmCLINodes("not-json\n"); err == nil {
+		t.Errorf("expected error for malformed node JSON")
 	}
 }
 
 func TestParseSwarmCLIServices(t *testing.T) {
-	output := "svc1234567890\tapi-service\treplicated\t2/2\tapi:v1@sha256:abc\t*:8080->80/tcp\nsvcGlobal12345\tlogger\tglobal\t1/1 (global)\tfluentd:latest\t\n"
-	svcs := parseSwarmCLIServices(output)
+	output := `{"ID":"svc1234567890","Name":"api-service","Mode":"replicated","Replicas":"2/2","Image":"api:v1@sha256:abc","Ports":"*:8080->80/tcp"}` + "\n" +
+		`{"ID":"svcGlobal12345","Name":"logger","Mode":"global","Replicas":"1/1 (global)","Image":"fluentd:latest","Ports":""}` + "\n"
+	svcs, err := parseSwarmCLIServices(output)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	if len(svcs) != 2 {
 		t.Fatalf("expected 2 services, got %d", len(svcs))
 	}
@@ -55,9 +68,14 @@ func TestParseSwarmCLIServices(t *testing.T) {
 		t.Errorf("unexpected global service: %+v", svcs[1])
 	}
 
-	// Empty and incomplete lines
-	emptySvcs := parseSwarmCLIServices("   \n\nincomplete\tfield\n")
-	if len(emptySvcs) != 0 {
-		t.Errorf("expected 0 services for malformed input, got %d", len(emptySvcs))
+	// Empty input returns nil without error
+	emptySvcs, err := parseSwarmCLIServices("   \n\n")
+	if err != nil || len(emptySvcs) != 0 {
+		t.Errorf("expected (0, nil) for empty input, got (%d, %v)", len(emptySvcs), err)
+	}
+
+	// Malformed JSON returns error
+	if _, err := parseSwarmCLIServices(`{"ID":"broken"`); err == nil {
+		t.Errorf("expected error for malformed service JSON")
 	}
 }

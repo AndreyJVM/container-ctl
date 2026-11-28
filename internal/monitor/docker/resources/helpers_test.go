@@ -151,3 +151,46 @@ func TestFetchDockerResourceJSON(t *testing.T) {
 		}
 	})
 }
+
+func TestDecodeJSONLinesAndFlexTypes(t *testing.T) {
+	type sampleItem struct {
+		Name     string     `json:"Name"`
+		Internal flexBool   `json:"Internal"`
+		Labels   flexLabels `json:"Labels"`
+		Size     flexSize   `json:"Size"`
+	}
+
+	t.Run("handles NDJSON and Podman-style JSON array", func(t *testing.T) {
+		ndjson := []byte(`{"Name":"n1","Internal":"true","Labels":"com.docker.compose.project=app","Size":"10MB"}` + "\n")
+		items, err := decodeJSONLines[sampleItem](ndjson)
+		if err != nil || len(items) != 1 {
+			t.Fatalf("expected 1 NDJSON item, got (%d, %v)", len(items), err)
+		}
+		if !bool(items[0].Internal) || items[0].Labels.Get("com.docker.compose.project") != "app" || int64(items[0].Size) != 10*1024*1024 {
+			t.Errorf("unexpected decoded NDJSON item: %+v", items[0])
+		}
+
+		jsonArray := []byte(`[{"Name":"n2","Internal":false,"Labels":{"com.docker.compose.project":"web"},"Size":2048}]`)
+		arrItems, err := decodeJSONLines[sampleItem](jsonArray)
+		if err != nil || len(arrItems) != 1 {
+			t.Fatalf("expected 1 array item, got (%d, %v)", len(arrItems), err)
+		}
+		if bool(arrItems[0].Internal) || arrItems[0].Labels.Get("com.docker.compose.project") != "web" || int64(arrItems[0].Size) != 2048 {
+			t.Errorf("unexpected decoded array item: %+v", arrItems[0])
+		}
+	})
+
+	t.Run("empty input and malformed input", func(t *testing.T) {
+		items, err := decodeJSONLines[sampleItem]([]byte("   \n\t "))
+		if err != nil || len(items) != 0 {
+			t.Fatalf("expected empty nil slice for empty input, got (%v, %v)", items, err)
+		}
+
+		if _, err := decodeJSONLines[sampleItem]([]byte("plain text line")); err == nil {
+			t.Errorf("expected error for non-JSON object line")
+		}
+		if _, err := decodeJSONLines[sampleItem]([]byte(`[{"Name":`)); err == nil {
+			t.Errorf("expected error for malformed JSON array")
+		}
+	})
+}

@@ -504,3 +504,58 @@ func TestCommands_AsyncFetch(t *testing.T) {
 		}
 	})
 }
+
+func TestUpdate_DiskUsageFetched(t *testing.T) {
+	t.Parallel()
+
+	t.Run("updates pruneUsage and clears loading while ModalPrune is open", func(t *testing.T) {
+		m := newFastTestModel()
+		m.activeModal = ModalPrune
+		m.pruneUsageLoading = true
+
+		res, cmd := m.Update(diskUsageFetchedMsg{
+			usage: monitor.DockerDiskUsage{TotalSize: 4096, TotalRecl: 1024},
+		})
+		updated := res.(Model)
+		if cmd != nil {
+			t.Errorf("expected nil cmd on diskUsageFetchedMsg")
+		}
+		if updated.pruneUsageLoading {
+			t.Errorf("expected pruneUsageLoading=false after fetch completes")
+		}
+		if updated.pruneUsage.TotalSize != 4096 || updated.pruneUsage.TotalRecl != 1024 {
+			t.Errorf("unexpected pruneUsage: %+v", updated.pruneUsage)
+		}
+		if updated.pruneUsageErr != "" {
+			t.Errorf("expected empty pruneUsageErr, got %q", updated.pruneUsageErr)
+		}
+	})
+
+	t.Run("records error when fetch fails while ModalPrune is open", func(t *testing.T) {
+		m := newFastTestModel()
+		m.activeModal = ModalPrune
+		m.pruneUsageLoading = true
+
+		res, _ := m.Update(diskUsageFetchedMsg{err: errors.New("socket timeout")})
+		updated := res.(Model)
+		if updated.pruneUsageLoading {
+			t.Errorf("expected pruneUsageLoading=false after error")
+		}
+		if updated.pruneUsageErr != "socket timeout" {
+			t.Errorf("expected pruneUsageErr 'socket timeout', got %q", updated.pruneUsageErr)
+		}
+	})
+
+	t.Run("ignores stale diskUsageFetchedMsg when ModalPrune is closed", func(t *testing.T) {
+		m := newFastTestModel()
+		m.activeModal = ModalNone
+
+		res, _ := m.Update(diskUsageFetchedMsg{
+			usage: monitor.DockerDiskUsage{TotalSize: 9999},
+		})
+		updated := res.(Model)
+		if updated.pruneUsage.TotalSize != 0 {
+			t.Errorf("expected stale diskUsageFetchedMsg to be ignored, got TotalSize=%d", updated.pruneUsage.TotalSize)
+		}
+	})
+}

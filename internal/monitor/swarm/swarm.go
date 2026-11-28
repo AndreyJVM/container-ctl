@@ -3,7 +3,6 @@ package swarm
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"sync"
 	"time"
@@ -33,7 +32,7 @@ func fetchSocketAPI(client *http.Client, path string, timeout time.Duration) ([]
 		return nil, fmt.Errorf("unexpected status %d from %s", resp.StatusCode, path)
 	}
 
-	return io.ReadAll(resp.Body)
+	return docker.ReadLimited(resp.Body, docker.MaxAPIResponseBytes)
 }
 
 func fetchSwarmSummaryViaSocket(sockPath string, summary *SwarmSummary) bool {
@@ -78,10 +77,14 @@ func fetchSwarmSummaryViaSocket(sockPath string, summary *SwarmSummary) bool {
 	return true
 }
 
-func fetchSwarmSummaryViaCLI(summary *SwarmSummary) {
+func runSwarmCLICommand(args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), swarmTimeout)
 	defer cancel()
-	out, err := docker.DockerCLIRunner(ctx, "info", "--format", "{{.Swarm.LocalNodeState}} {{.Swarm.ControlAvailable}} {{.Swarm.Nodes}} {{.Swarm.Managers}}")
+	return docker.DockerCLIRunner(ctx, args...)
+}
+
+func fetchSwarmSummaryViaCLI(summary *SwarmSummary) {
+	out, err := runSwarmCLICommand("info", "--format", "{{.Swarm.LocalNodeState}} {{.Swarm.ControlAvailable}} {{.Swarm.Nodes}} {{.Swarm.Managers}}")
 	if err != nil {
 		return
 	}
@@ -98,11 +101,15 @@ func fetchSwarmSummaryViaCLI(summary *SwarmSummary) {
 	summary.ManagersCount = managers
 
 	if isManager {
-		if nodeOut, nErr := docker.DockerCLIRunner(ctx, "node", "ls", "--format", "{{.ID}}\t{{.Hostname}}\t{{.Role}}\t{{.Status}}\t{{.Availability}}\t{{.ManagerStatus}}"); nErr == nil {
-			summary.Nodes = parseSwarmCLINodes(string(nodeOut))
+		if nodeOut, nErr := runSwarmCLICommand("node", "ls", "--format", "{{json .}}"); nErr == nil {
+			if parsedNodes, pErr := parseSwarmCLINodes(string(nodeOut)); pErr == nil {
+				summary.Nodes = parsedNodes
+			}
 		}
-		if svcOut, sErr := docker.DockerCLIRunner(ctx, "service", "ls", "--format", "{{.ID}}\t{{.Name}}\t{{.Mode}}\t{{.Replicas}}\t{{.Image}}\t{{.Ports}}"); sErr == nil {
-			summary.Services = parseSwarmCLIServices(string(svcOut))
+		if svcOut, sErr := runSwarmCLICommand("service", "ls", "--format", "{{json .}}"); sErr == nil {
+			if parsedSvcs, pErr := parseSwarmCLIServices(string(svcOut)); pErr == nil {
+				summary.Services = parsedSvcs
+			}
 		}
 	}
 

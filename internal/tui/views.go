@@ -275,11 +275,7 @@ func (m Model) renderSwarmTab() string {
 }
 
 func (m Model) renderLogsModal() string {
-	filterActive := "false"
-	if m.logsFiltering {
-		filterActive = "true"
-	}
-	return modals.RenderLogs(m.logsLines, m.logsScroll, m.logsTargetName, m.logsTargetID, m.width, m.logsFilterQuery, filterActive)
+	return modals.RenderLogsWithMatcher(m.logsLines, m.logsScroll, m.logsTargetName, m.logsTargetID, m.width, m.getLogsMatcher(), m.logsFiltering)
 }
 
 func (m Model) renderInspectModal() string {
@@ -290,7 +286,7 @@ func (m Model) renderInspectModal() string {
 }
 
 func (m Model) renderPruneModal() string {
-	return modals.RenderPrune(m.pruneUsage, m.pruneUsageErr, m.pruneConfirm)
+	return modals.RenderPruneState(m.pruneUsage, m.pruneUsageErr, m.pruneConfirm, m.pruneUsageLoading)
 }
 
 func (m Model) renderComposeDownModal() string {

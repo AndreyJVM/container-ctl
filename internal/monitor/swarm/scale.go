@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -68,7 +69,7 @@ func scaleSwarmServiceViaSocket(client *http.Client, serviceID string, replicas 
 		Spec map[string]interface{} `json:"Spec"`
 	}
 
-	if decErr := json.NewDecoder(resp.Body).Decode(&svcInfo); decErr != nil {
+	if decErr := json.NewDecoder(io.LimitReader(resp.Body, docker.MaxAPIResponseBytes)).Decode(&svcInfo); decErr != nil {
 		return decErr
 	}
 
@@ -119,11 +120,7 @@ func scaleSwarmServiceViaCLI(serviceID string, replicas int) error {
 	scaleArg := fmt.Sprintf("%s=%d", serviceID, replicas)
 	out, err := docker.DockerCLIRunner(ctx, "service", "scale", scaleArg)
 	if err != nil {
-		msg := strings.TrimSpace(string(out))
-		if msg != "" {
-			return fmt.Errorf("%s", msg)
-		}
-		return err
+		return docker.FormatCLIError("scale swarm service", serviceID, out, err)
 	}
 	return nil
 }

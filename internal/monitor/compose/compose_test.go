@@ -592,4 +592,116 @@ func TestRunComposeCommand_Fallbacks(t *testing.T) {
 		}
 		_, _ = runComposeCommand(ctx, "invalid_subcommand_test")
 	})
+
+	t.Run("expired context skips standalone fallback and wraps error", func(t *testing.T) {
+		lookups := 0
+		docker.ExecLookPath = func(file string) (string, error) {
+			lookups++
+			if file == "docker" {
+				return "/bin/false", nil
+			}
+			if file == "docker-compose" {
+				return "/usr/bin/docker-compose", nil
+			}
+			return "", errors.New("not found")
+		}
+		expiredCtx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+		defer cancel()
+
+		_, err := runComposeCommand(expiredCtx, "-p", "demo", "logs")
+		if err == nil {
+			t.Fatal("expected error for expired context")
+		}
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("expected context.DeadlineExceeded in chain, got: %v", err)
+		}
+		if !strings.Contains(err.Error(), "compose logs demo failed") {
+			t.Errorf("expected contextual compose error, got: %v", err)
+		}
+		if lookups != 1 {
+			t.Errorf("expected standalone docker-compose fallback to be skipped when context expired, lookups=%d", lookups)
+		}
+	})
+}
+
+func TestCappedBuffer_AndBoundedComposeLogs(t *testing.T) {
+	t.Run("cappedBuffer limits bytes and marks truncated", func(t *testing.T) {
+		cb := &cappedBuffer{limit: 10}
+		n, err := cb.Write([]byte("hello "))
+		if err != nil || n != 6 {
+			t.Fatalf("first write unexpected: n=%d, err=%v", n, err)
+		}
+		n, err = cb.Write([]byte("world!!!!"))
+		if err != nil || n != 9 {
+			t.Fatalf("second write must report full len to avoid broken pipe: n=%d, err=%v", n, err)
+		}
+		if got := cb.buf.String(); got != "hello worl" {
+			t.Errorf("expected 'hello worl', got %q", got)
+		}
+		if !cb.truncated {
+			t.Errorf("expected truncated=true")
+		}
+	})
+
+	t.Run("GetComposeProjectLogs empty project name", func(t *testing.T) {
+		if _, err := GetComposeProjectLogs("   ", nil, 50); err == nil || !strings.Contains(err.Error(), "cannot be empty") {
+			t.Errorf("expected empty project name error, got: %v", err)
+		}
+	})
+
+	t.Run("GetComposeProjectLogs truncates oversized CLI output", func(t *testing.T) {
+		oversized := strings.Repeat("a", int(docker.MaxLogReadBytes)+1024)
+		restore := SetComposeCommandRunnerForTesting(func(_ context.Context, _ ...string) ([]byte, error) {
+			return []byte(oversized), nil
+		})
+		defer restore()
+
+		logs, err := GetComposeProjectLogs("big-stack", nil, 100)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !strings.Contains(logs, "logs truncated at 4 MiB limit") {
+			t.Errorf("expected truncation notice in oversized compose logs")
+		}
+		if int64(len(logs)) > docker.MaxLogReadBytes+int64(len(logTruncationNotice))+8 {
+			t.Errorf("expected logs bounded near MaxLogReadBytes, got %d", len(logs))
+		}
+	})
+
+	t.Run("GetComposeProjectLogs truncates oversized fallback aggregation", func(t *testing.T) {
+		restoreCompose := SetComposeCommandRunnerForTesting(func(_ context.Context, _ ...string) ([]byte, error) {
+			return nil, errors.New("compose cli failed")
+		})
+		defer restoreCompose()
+
+		origFinder := docker.DockerSocketFinder
+		origRunner := docker.DockerCLIRunner
+		defer func() {
+			docker.DockerSocketFinder = origFinder
+			docker.DockerCLIRunner = origRunner
+		}()
+
+		docker.DockerSocketFinder = func() string { return "" }
+		chunk := strings.Repeat("x", 2*1024*1024+512)
+		docker.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+			return []byte(chunk), nil
+		}
+
+		containers := []docker.ContainerItem{
+			{ID: "c1", Name: "svc-1", ComposeProject: "huge-stack"},
+			{ID: "c2", Name: "svc-2", ComposeProject: "huge-stack"},
+			{ID: "c3", Name: "svc-3", ComposeProject: "huge-stack"},
+		}
+
+		logs, err := GetComposeProjectLogs("huge-stack", containers, 100)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !strings.Contains(logs, "logs truncated at 4 MiB limit") {
+			t.Errorf("expected truncation notice in aggregated fallback logs")
+		}
+		if int64(len(logs)) > docker.MaxLogReadBytes+int64(len(logTruncationNotice))+8 {
+			t.Errorf("expected aggregated logs bounded near MaxLogReadBytes, got %d", len(logs))
+		}
+	})
 }

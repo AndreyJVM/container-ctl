@@ -19,244 +19,117 @@ var (
 	removeVolumeFunc     = monitor.RemoveDockerVolume
 )
 
-// BatchStartContainers starts all specified containers that are not currently running.
-func BatchStartContainers(items []monitor.ContainerItem) tea.Cmd {
+func runBatch[T any](
+	items []T,
+	emptyMsg string,
+	nounPlural string,
+	pastVerb string,
+	errVerb string,
+	shouldProcess func(T) bool,
+	nameFn func(T) string,
+	actionFn func(T) error,
+) tea.Cmd {
 	return func() tea.Msg {
 		if len(items) == 0 {
-			return FinishedMsg{Message: "No containers selected"}
+			return FinishedMsg{Message: emptyMsg}
 		}
 		var errs []string
-		started := 0
-		for _, c := range items {
-			if c.State != "running" {
-				if err := startContainerFunc(c.ID); err != nil {
-					errs = append(errs, fmt.Sprintf("%s: %v", c.Name, err))
-				} else {
-					started++
-				}
+		done := 0
+		for _, item := range items {
+			if shouldProcess != nil && !shouldProcess(item) {
+				continue
+			}
+			if err := actionFn(item); err != nil {
+				errs = append(errs, fmt.Sprintf("%s: %v", nameFn(item), err))
+			} else {
+				done++
 			}
 		}
 		if len(errs) > 0 {
 			return FinishedMsg{
-				Message: fmt.Sprintf("Started %d container(s), %d failed", started, len(errs)),
-				Err:     fmt.Errorf("start errors: %s", strings.Join(errs, "; ")),
+				Message: fmt.Sprintf("%s %d %s, %d failed", pastVerb, done, nounPlural, len(errs)),
+				Err:     fmt.Errorf("%s errors: %s", errVerb, strings.Join(errs, "; ")),
 				Refresh: true,
 			}
 		}
 		return FinishedMsg{
-			Message: fmt.Sprintf("Started %d container(s) successfully", started),
+			Message: fmt.Sprintf("%s %d %s successfully", pastVerb, done, nounPlural),
 			Refresh: true,
 		}
 	}
+}
+
+func isRunningContainer(c monitor.ContainerItem) bool    { return c.State == "running" }
+func isNotRunningContainer(c monitor.ContainerItem) bool { return c.State != "running" }
+func containerName(c monitor.ContainerItem) string       { return c.Name }
+
+// BatchStartContainers starts all specified containers that are not currently running.
+func BatchStartContainers(items []monitor.ContainerItem) tea.Cmd {
+	return runBatch(items, "No containers selected", "container(s)", "Started", "start",
+		isNotRunningContainer, containerName, func(c monitor.ContainerItem) error {
+			return startContainerFunc(c.ID)
+		})
 }
 
 // BatchStopContainers stops all specified containers that are currently running.
 func BatchStopContainers(items []monitor.ContainerItem) tea.Cmd {
-	return func() tea.Msg {
-		if len(items) == 0 {
-			return FinishedMsg{Message: "No containers selected"}
-		}
-		var errs []string
-		stopped := 0
-		for _, c := range items {
-			if c.State == "running" {
-				if err := stopContainerFunc(c.ID); err != nil {
-					errs = append(errs, fmt.Sprintf("%s: %v", c.Name, err))
-				} else {
-					stopped++
-				}
-			}
-		}
-		if len(errs) > 0 {
-			return FinishedMsg{
-				Message: fmt.Sprintf("Stopped %d container(s), %d failed", stopped, len(errs)),
-				Err:     fmt.Errorf("stop errors: %s", strings.Join(errs, "; ")),
-				Refresh: true,
-			}
-		}
-		return FinishedMsg{
-			Message: fmt.Sprintf("Stopped %d container(s) successfully", stopped),
-			Refresh: true,
-		}
-	}
+	return runBatch(items, "No containers selected", "container(s)", "Stopped", "stop",
+		isRunningContainer, containerName, func(c monitor.ContainerItem) error {
+			return stopContainerFunc(c.ID)
+		})
 }
 
 // BatchRestartContainers restarts all specified containers.
 func BatchRestartContainers(items []monitor.ContainerItem) tea.Cmd {
-	return func() tea.Msg {
-		if len(items) == 0 {
-			return FinishedMsg{Message: "No containers selected"}
-		}
-		var errs []string
-		restarted := 0
-		for _, c := range items {
-			if err := restartContainerFunc(c.ID); err != nil {
-				errs = append(errs, fmt.Sprintf("%s: %v", c.Name, err))
-			} else {
-				restarted++
-			}
-		}
-		if len(errs) > 0 {
-			return FinishedMsg{
-				Message: fmt.Sprintf("Restarted %d container(s), %d failed", restarted, len(errs)),
-				Err:     fmt.Errorf("restart errors: %s", strings.Join(errs, "; ")),
-				Refresh: true,
-			}
-		}
-		return FinishedMsg{
-			Message: fmt.Sprintf("Restarted %d container(s) successfully", restarted),
-			Refresh: true,
-		}
-	}
+	return runBatch(items, "No containers selected", "container(s)", "Restarted", "restart",
+		nil, containerName, func(c monitor.ContainerItem) error {
+			return restartContainerFunc(c.ID)
+		})
 }
 
 // BatchKillContainers force-kills all specified running containers with SIGKILL.
 func BatchKillContainers(items []monitor.ContainerItem) tea.Cmd {
-	return func() tea.Msg {
-		if len(items) == 0 {
-			return FinishedMsg{Message: "No containers selected"}
-		}
-		var errs []string
-		killed := 0
-		for _, c := range items {
-			if c.State == "running" {
-				if err := killContainerFunc(c.ID); err != nil {
-					errs = append(errs, fmt.Sprintf("%s: %v", c.Name, err))
-				} else {
-					killed++
-				}
-			}
-		}
-		if len(errs) > 0 {
-			return FinishedMsg{
-				Message: fmt.Sprintf("Force-killed %d container(s), %d failed", killed, len(errs)),
-				Err:     fmt.Errorf("kill errors: %s", strings.Join(errs, "; ")),
-				Refresh: true,
-			}
-		}
-		return FinishedMsg{
-			Message: fmt.Sprintf("Force-killed %d container(s) successfully", killed),
-			Refresh: true,
-		}
-	}
+	return runBatch(items, "No containers selected", "container(s)", "Force-killed", "kill",
+		isRunningContainer, containerName, func(c monitor.ContainerItem) error {
+			return killContainerFunc(c.ID)
+		})
 }
 
 // BatchRemoveContainers removes all specified containers.
 func BatchRemoveContainers(items []monitor.ContainerItem) tea.Cmd {
-	return func() tea.Msg {
-		if len(items) == 0 {
-			return FinishedMsg{Message: "No containers selected"}
-		}
-		var errs []string
-		removed := 0
-		for _, c := range items {
-			if err := removeContainerFunc(c.ID); err != nil {
-				errs = append(errs, fmt.Sprintf("%s: %v", c.Name, err))
-			} else {
-				removed++
-			}
-		}
-		if len(errs) > 0 {
-			return FinishedMsg{
-				Message: fmt.Sprintf("Removed %d container(s), %d failed", removed, len(errs)),
-				Err:     fmt.Errorf("remove errors: %s", strings.Join(errs, "; ")),
-				Refresh: true,
-			}
-		}
-		return FinishedMsg{
-			Message: fmt.Sprintf("Removed %d container(s) successfully", removed),
-			Refresh: true,
-		}
-	}
+	return runBatch(items, "No containers selected", "container(s)", "Removed", "remove",
+		nil, containerName, func(c monitor.ContainerItem) error {
+			return removeContainerFunc(c.ID)
+		})
 }
 
 // BatchRemoveImages removes all specified Docker images.
 func BatchRemoveImages(items []monitor.DockerImage, force bool) tea.Cmd {
-	return func() tea.Msg {
-		if len(items) == 0 {
-			return FinishedMsg{Message: "No images selected"}
-		}
-		var errs []string
-		removed := 0
-		for _, img := range items {
-			name := img.Repository
-			if name == "" || name == "<none>" {
-				name = img.ID
+	return runBatch(items, "No images selected", "image(s)", "Removed", "remove",
+		nil,
+		func(img monitor.DockerImage) string {
+			if img.Repository == "" || img.Repository == "<none>" {
+				return img.ID
 			}
-			if err := removeImageFunc(img.ID, force); err != nil {
-				errs = append(errs, fmt.Sprintf("%s: %v", name, err))
-			} else {
-				removed++
-			}
-		}
-		if len(errs) > 0 {
-			return FinishedMsg{
-				Message: fmt.Sprintf("Removed %d image(s), %d failed", removed, len(errs)),
-				Err:     fmt.Errorf("remove errors: %s", strings.Join(errs, "; ")),
-				Refresh: true,
-			}
-		}
-		return FinishedMsg{
-			Message: fmt.Sprintf("Removed %d image(s) successfully", removed),
-			Refresh: true,
-		}
-	}
+			return img.Repository
+		},
+		func(img monitor.DockerImage) error {
+			return removeImageFunc(img.ID, force)
+		})
 }
 
 // BatchRemoveNetworks removes all specified Docker networks.
 func BatchRemoveNetworks(items []monitor.DockerNetwork) tea.Cmd {
-	return func() tea.Msg {
-		if len(items) == 0 {
-			return FinishedMsg{Message: "No networks selected"}
-		}
-		var errs []string
-		removed := 0
-		for _, net := range items {
-			if err := removeNetworkFunc(net.ID); err != nil {
-				errs = append(errs, fmt.Sprintf("%s: %v", net.Name, err))
-			} else {
-				removed++
-			}
-		}
-		if len(errs) > 0 {
-			return FinishedMsg{
-				Message: fmt.Sprintf("Removed %d network(s), %d failed", removed, len(errs)),
-				Err:     fmt.Errorf("remove errors: %s", strings.Join(errs, "; ")),
-				Refresh: true,
-			}
-		}
-		return FinishedMsg{
-			Message: fmt.Sprintf("Removed %d network(s) successfully", removed),
-			Refresh: true,
-		}
-	}
+	return runBatch(items, "No networks selected", "network(s)", "Removed", "remove",
+		nil,
+		func(net monitor.DockerNetwork) string { return net.Name },
+		func(net monitor.DockerNetwork) error { return removeNetworkFunc(net.ID) })
 }
 
 // BatchRemoveVolumes removes all specified Docker volumes.
 func BatchRemoveVolumes(items []monitor.DockerVolume, force bool) tea.Cmd {
-	return func() tea.Msg {
-		if len(items) == 0 {
-			return FinishedMsg{Message: "No volumes selected"}
-		}
-		var errs []string
-		removed := 0
-		for _, vol := range items {
-			if err := removeVolumeFunc(vol.Name, force); err != nil {
-				errs = append(errs, fmt.Sprintf("%s: %v", vol.Name, err))
-			} else {
-				removed++
-			}
-		}
-		if len(errs) > 0 {
-			return FinishedMsg{
-				Message: fmt.Sprintf("Removed %d volume(s), %d failed", removed, len(errs)),
-				Err:     fmt.Errorf("remove errors: %s", strings.Join(errs, "; ")),
-				Refresh: true,
-			}
-		}
-		return FinishedMsg{
-			Message: fmt.Sprintf("Removed %d volume(s) successfully", removed),
-			Refresh: true,
-		}
-	}
+	return runBatch(items, "No volumes selected", "volume(s)", "Removed", "remove",
+		nil,
+		func(vol monitor.DockerVolume) string { return vol.Name },
+		func(vol monitor.DockerVolume) error { return removeVolumeFunc(vol.Name, force) })
 }

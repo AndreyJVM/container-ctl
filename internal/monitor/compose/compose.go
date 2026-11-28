@@ -1,10 +1,12 @@
 package compose
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,11 +34,83 @@ const (
 	// Tail and timeout defaults
 	defaultTailLines       = 100
 	minPerContainerTail    = 20
-	composeLogsTimeout     = 5 * time.Second
+	composeLogsTimeout     = 10 * time.Second
 	composeRestartTimeout  = 30 * time.Second
 	emptyProjectLogsNotice = "Project service logs are empty or the services produced no output."
+	logTruncationNotice    = "\n... [logs truncated at 4 MiB limit]"
 	containerStateRunning  = "running"
 )
+
+type cappedBuffer struct {
+	mu        sync.Mutex
+	buf       bytes.Buffer
+	limit     int64
+	truncated bool
+}
+
+func (c *cappedBuffer) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.limit <= 0 {
+		return c.buf.Write(p)
+	}
+	remaining := c.limit - int64(c.buf.Len())
+	if remaining <= 0 {
+		c.truncated = true
+		return len(p), nil
+	}
+	if int64(len(p)) > remaining {
+		c.buf.Write(p[:remaining])
+		c.truncated = true
+		return len(p), nil
+	}
+	return c.buf.Write(p)
+}
+
+func runBoundedCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cmd := exec.CommandContext(ctx, name, args...)
+	outBuf := &cappedBuffer{limit: docker.MaxLogReadBytes + 1}
+	cmd.Stdout = outBuf
+	cmd.Stderr = outBuf
+	err := cmd.Run()
+	return outBuf.buf.Bytes(), err
+}
+
+func composeOpAndProject(args []string) (op string, project string) {
+	op = "compose command"
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "-p" && i+1 < len(args) {
+			project = args[i+1]
+			i++
+			continue
+		}
+		if strings.HasPrefix(arg, "-") {
+			continue
+		}
+		op = "compose " + arg
+		break
+	}
+	return op, project
+}
+
+func composeFallbackTimeout(args []string) time.Duration {
+	op, _ := composeOpAndProject(args)
+	if op == "compose logs" {
+		return composeLogsTimeout
+	}
+	return composeRestartTimeout
+}
+
+func capComposeLogOutput(raw string, limit int64) string {
+	if limit <= 0 || int64(len(raw)) <= limit {
+		return raw
+	}
+	return raw[:limit] + logTruncationNotice
+}
 
 var (
 	composeRunnerMu      sync.RWMutex
@@ -173,23 +247,37 @@ func filterContainersByProject(containers []docker.ContainerItem, projectName st
 
 // runComposeCommand executes a Docker Compose CLI command with fallback to standalone docker-compose.
 func runComposeCommand(ctx context.Context, args ...string) ([]byte, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	op, project := composeOpAndProject(args)
+
 	if _, err := docker.ExecLookPath("docker"); err == nil {
-		cmd := exec.CommandContext(ctx, "docker", append([]string{"compose"}, args...)...)
-		out, cErr := cmd.CombinedOutput()
+		out, cErr := runBoundedCommand(ctx, "docker", append([]string{"compose"}, args...)...)
 		if cErr == nil {
 			return out, nil
 		}
-		// If 'docker compose' returned an error, fallback to standalone 'docker-compose'
-		if _, dcErr := docker.ExecLookPath("docker-compose"); dcErr == nil {
-			cmdDC := exec.CommandContext(ctx, "docker-compose", args...)
-			return cmdDC.CombinedOutput()
+		// If 'docker compose' returned an error and parent context is still valid, fallback to standalone 'docker-compose'
+		if ctx.Err() == nil {
+			if _, dcErr := docker.ExecLookPath("docker-compose"); dcErr == nil {
+				fbCtx, fbCancel := context.WithTimeout(context.Background(), composeFallbackTimeout(args))
+				defer fbCancel()
+				dcOut, errDC := runBoundedCommand(fbCtx, "docker-compose", args...)
+				if errDC == nil {
+					return dcOut, nil
+				}
+				return dcOut, docker.FormatCLIError(op, project, dcOut, errDC)
+			}
 		}
-		return out, cErr
+		return out, docker.FormatCLIError(op, project, out, cErr)
 	}
 
 	if _, dcErr := docker.ExecLookPath("docker-compose"); dcErr == nil {
-		cmdDC := exec.CommandContext(ctx, "docker-compose", args...)
-		return cmdDC.CombinedOutput()
+		dcOut, errDC := runBoundedCommand(ctx, "docker-compose", args...)
+		if errDC == nil {
+			return dcOut, nil
+		}
+		return dcOut, docker.FormatCLIError(op, project, dcOut, errDC)
 	}
 
 	return nil, exec.ErrNotFound
@@ -197,23 +285,30 @@ func runComposeCommand(ctx context.Context, args ...string) ([]byte, error) {
 
 // GetComposeProjectLogs retrieves aggregated logs for all services in a Compose project.
 func GetComposeProjectLogs(projectName string, containers []docker.ContainerItem, tailLines int) (string, error) {
+	projectName = strings.TrimSpace(projectName)
+	if projectName == "" {
+		return "", fmt.Errorf("compose project name cannot be empty")
+	}
 	if tailLines <= 0 {
 		tailLines = defaultTailLines
 	}
 
 	// 1. Attempt via Docker Compose CLI
-	if strings.TrimSpace(projectName) != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), composeLogsTimeout)
-		defer cancel()
-		out, err := runCompose(ctx, "-p", projectName, "logs", "--tail", fmt.Sprintf("%d", tailLines))
-		if err == nil && len(strings.TrimSpace(string(out))) > 0 {
-			return string(out), nil
-		}
+	var cliErr error
+	ctx, cancel := context.WithTimeout(context.Background(), composeLogsTimeout)
+	defer cancel()
+	out, err := runCompose(ctx, "-p", projectName, "logs", "--tail", strconv.Itoa(tailLines))
+	if err == nil && len(strings.TrimSpace(string(out))) > 0 {
+		return capComposeLogOutput(string(out), docker.MaxLogReadBytes), nil
 	}
+	cliErr = err
 
 	// 2. Fallback: fetch logs concurrently across identified project containers
 	projectContainers := filterContainersByProject(containers, projectName)
 	if len(projectContainers) == 0 {
+		if cliErr != nil {
+			return "", fmt.Errorf("containers for project %q were not found (%w)", projectName, cliErr)
+		}
 		return "", fmt.Errorf("containers for project %q were not found", projectName)
 	}
 
@@ -234,48 +329,60 @@ func GetComposeProjectLogs(projectName string, containers []docker.ContainerItem
 		wg.Add(1)
 		go func(idx int, cnt docker.ContainerItem) {
 			defer wg.Done()
-			logs, err := docker.GetContainerLogs(cnt.ID, perContainerTail)
+			logs, lErr := docker.GetContainerLogs(cnt.ID, perContainerTail)
 			entries[idx] = containerLogEntry{
 				name: cnt.Name,
 				logs: logs,
-				err:  err,
+				err:  lErr,
 			}
 		}(i, c)
 	}
 	wg.Wait()
 
 	var sb strings.Builder
+	truncated := false
 	for _, entry := range entries {
-		if entry.err == nil && strings.TrimSpace(entry.logs) != "" {
-			for _, line := range strings.Split(strings.TrimSpace(entry.logs), "\n") {
-				sb.WriteString(entry.name)
-				sb.WriteString(" | ")
-				sb.WriteString(line)
-				sb.WriteByte('\n')
+		if entry.err != nil || strings.TrimSpace(entry.logs) == "" {
+			continue
+		}
+		for _, line := range strings.Split(strings.TrimSpace(entry.logs), "\n") {
+			lineLen := len(entry.name) + len(" | ") + len(line) + 1
+			if int64(sb.Len()+lineLen) > docker.MaxLogReadBytes {
+				truncated = true
+				break
 			}
+			sb.WriteString(entry.name)
+			sb.WriteString(" | ")
+			sb.WriteString(line)
+			sb.WriteByte('\n')
+		}
+		if truncated {
+			break
 		}
 	}
 
 	if sb.Len() == 0 {
 		return emptyProjectLogsNotice, nil
 	}
+	if truncated {
+		sb.WriteString(strings.TrimPrefix(logTruncationNotice, "\n"))
+	}
 	return sb.String(), nil
 }
 
 // executeComposeProjectAction executes a project-level lifecycle action via CLI with fallback to per-container handler.
 func executeComposeProjectAction(projectName, actionName string, containers []docker.ContainerItem, fallbackFn func(id string) error) error {
+	projectName = strings.TrimSpace(projectName)
 	projectContainers := filterContainersByProject(containers, projectName)
 	if len(projectContainers) == 0 {
 		return fmt.Errorf("no containers found for project %q", projectName)
 	}
 
 	// 1. Attempt via Docker Compose CLI
-	if strings.TrimSpace(projectName) != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), composeRestartTimeout)
-		defer cancel()
-		if _, err := runCompose(ctx, "-p", projectName, actionName); err == nil {
-			return nil
-		}
+	ctx, cancel := context.WithTimeout(context.Background(), composeRestartTimeout)
+	defer cancel()
+	if _, err := runCompose(ctx, "-p", projectName, actionName); err == nil {
+		return nil
 	}
 
 	// 2. Fallback: execute action concurrently for each container in the project

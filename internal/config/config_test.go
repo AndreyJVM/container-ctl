@@ -678,3 +678,89 @@ func TestInitConfigFile_DefaultPath(t *testing.T) {
 		t.Errorf("expected error when HOME cannot be resolved")
 	}
 }
+
+func TestNormalizeSocketPath_Validation(t *testing.T) {
+	valid := []struct {
+		in   string
+		want string
+	}{
+		{"", ""},
+		{"  /var/run/docker.sock  ", "/var/run/docker.sock"},
+		{"unix:///run/podman/podman.sock", "/run/podman/podman.sock"},
+		{"unix:/var/run/docker.sock", "/var/run/docker.sock"},
+	}
+	for _, tc := range valid {
+		got, err := NormalizeSocketPath(tc.in)
+		if err != nil {
+			t.Errorf("NormalizeSocketPath(%q) unexpected error: %v", tc.in, err)
+		}
+		if got != tc.want {
+			t.Errorf("NormalizeSocketPath(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	invalid := []string{
+		"./docker.sock",
+		"../evil.sock",
+		"docker.sock",
+		"tcp://127.0.0.1:2375",
+		"http://localhost:2375",
+		"/var/run/docker.sock\n",
+	}
+	for _, raw := range invalid {
+		if _, err := NormalizeSocketPath(raw); err == nil {
+			t.Errorf("expected NormalizeSocketPath(%q) to fail, got nil", raw)
+		}
+		cfg := DefaultConfig()
+		cfg.Docker.SocketPath = raw
+		if err := Validate(cfg); err == nil {
+			t.Errorf("expected Validate with socket_path %q to fail", raw)
+		}
+	}
+}
+
+func TestLoadConfig_WarningsForCWDAndPermissions(t *testing.T) {
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd error: %v", err)
+	}
+	defer func() { _ = os.Chdir(origWD) }()
+
+	origHome := os.Getenv("HOME")
+	origXDG := os.Getenv("XDG_CONFIG_HOME")
+	origEnvCfg := os.Getenv("DOCKPULSE_CONFIG")
+	defer func() {
+		_ = os.Setenv("HOME", origHome)
+		_ = os.Setenv("XDG_CONFIG_HOME", origXDG)
+		_ = os.Setenv("DOCKPULSE_CONFIG", origEnvCfg)
+	}()
+
+	tmpHome := t.TempDir()
+	tmpWork := t.TempDir()
+	_ = os.Setenv("HOME", tmpHome)
+	_ = os.Setenv("XDG_CONFIG_HOME", filepath.Join(tmpHome, ".config"))
+	_ = os.Unsetenv("DOCKPULSE_CONFIG")
+
+	cwdConfigPath := filepath.Join(tmpWork, "container-ctl.yaml")
+	if err := os.WriteFile(cwdConfigPath, []byte("docker:\n  socket_path: /var/run/custom.sock\n"), 0666); err != nil {
+		t.Fatalf("write cwd config: %v", err)
+	}
+	_ = os.Chmod(cwdConfigPath, 0666)
+
+	if err := os.Chdir(tmpWork); err != nil {
+		t.Fatalf("chdir error: %v", err)
+	}
+
+	cfg, err := LoadConfig("")
+	if err != nil {
+		t.Fatalf("unexpected LoadConfig error: %v", err)
+	}
+
+	joined := strings.Join(cfg.Warnings, "\n")
+	if !strings.Contains(joined, "current directory (container-ctl.yaml)") || !strings.Contains(joined, "docker.socket_path") {
+		t.Errorf("expected CWD socket override warning, got: %v", cfg.Warnings)
+	}
+	if !strings.Contains(joined, "write permissions") {
+		t.Errorf("expected permission warning for 0666 file, got: %v", cfg.Warnings)
+	}
+}

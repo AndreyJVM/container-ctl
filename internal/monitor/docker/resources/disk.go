@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 
@@ -130,7 +129,7 @@ func GetDockerDiskUsage() (types.DockerDiskUsage, error) {
 			if doErr == nil {
 				defer resp.Body.Close()
 				if resp.StatusCode == http.StatusOK {
-					body, readErr := io.ReadAll(resp.Body)
+					body, readErr := engine.ReadLimited(resp.Body, engine.MaxAPIResponseBytes)
 					if readErr == nil {
 						var raw systemDFRaw
 						if unmarshalErr := json.Unmarshal(body, &raw); unmarshalErr == nil {
@@ -187,6 +186,9 @@ func GetDockerDiskUsage() (types.DockerDiskUsage, error) {
 		return usage, nil
 	}
 
+	if err != nil {
+		return types.DockerDiskUsage{}, engine.FormatCLIError("get disk usage", "", out, err)
+	}
 	return types.DockerDiskUsage{}, fmt.Errorf("Docker service is unavailable")
 }
 

@@ -42,6 +42,8 @@ type Config struct {
 
 	// LoadedFrom indicates the file path the configuration was read from, or empty if using defaults.
 	LoadedFrom string `yaml:"-"`
+	// Warnings holds non-fatal security or configuration hygiene advisories discovered while loading.
+	Warnings []string `yaml:"-"`
 }
 
 // DockerConfig contains Docker daemon connection overrides.
@@ -279,6 +281,18 @@ func LoadConfig(explicitPath string) (*Config, error) {
 			}
 
 			cfg.LoadedFrom = targetFile
+
+			cleanedTarget := filepath.Clean(targetFile)
+			if explicitPath == "" && os.Getenv("DOCKPULSE_CONFIG") == "" && cleanedTarget == "container-ctl.yaml" {
+				if raw.Docker.SocketPath != "" {
+					cfg.Warnings = append(cfg.Warnings, "auto-loaded config from current directory (container-ctl.yaml) with docker.socket_path override; pass --config explicitly in untrusted directories")
+				} else {
+					cfg.Warnings = append(cfg.Warnings, "auto-loaded config from current directory (container-ctl.yaml); pass --config explicitly in untrusted directories")
+				}
+			}
+			if info, statErr := os.Stat(cleanedTarget); statErr == nil && info.Mode().Perm()&0o022 != 0 { // #nosec G703 - checking permissions on loaded config file
+				cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("config file %s has group/world write permissions (%#o); consider restricting with chmod 600", targetFile, info.Mode().Perm()))
+			}
 		}
 	}
 
@@ -328,6 +342,31 @@ func LoadConfig(explicitPath string) (*Config, error) {
 	return cfg, nil
 }
 
+// NormalizeSocketPath validates and cleans a Docker/Podman Unix socket path override.
+// Empty values are allowed (auto-detection); relative paths, control characters, and non-unix:// schemes are rejected.
+func NormalizeSocketPath(raw string) (string, error) {
+	if strings.ContainsAny(raw, "\r\n\x00") {
+		return "", errors.New("docker.socket_path contains invalid control characters")
+	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	if strings.Contains(trimmed, "://") {
+		if !strings.HasPrefix(trimmed, "unix://") {
+			return "", fmt.Errorf("unsupported docker.socket_path scheme in %q: only local Unix socket paths or unix:// are allowed", raw)
+		}
+		trimmed = strings.TrimPrefix(trimmed, "unix://")
+	} else {
+		trimmed = strings.TrimPrefix(trimmed, "unix:")
+	}
+	cleaned := filepath.Clean(trimmed)
+	if !filepath.IsAbs(cleaned) {
+		return "", fmt.Errorf("docker.socket_path must be an absolute path (got %q)", raw)
+	}
+	return cleaned, nil
+}
+
 // Validate checks whether config values are within permissible ranges.
 func Validate(cfg *Config) error {
 	if cfg == nil {
@@ -342,6 +381,11 @@ func Validate(cfg *Config) error {
 	if _, err := ParseSortMode(cfg.UI.DefaultSort); err != nil {
 		return err
 	}
+	normalizedSocket, err := NormalizeSocketPath(cfg.Docker.SocketPath)
+	if err != nil {
+		return err
+	}
+	cfg.Docker.SocketPath = normalizedSocket
 	for modName := range cfg.Modules {
 		if strings.TrimSpace(modName) == "" {
 			return errors.New("module name in configuration cannot be empty")

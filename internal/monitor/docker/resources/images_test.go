@@ -100,32 +100,62 @@ func TestGetDockerImagesCLIFallback(t *testing.T) {
 	}()
 
 	engine.DockerSocketFinder = func() string { return "" }
-	engine.DockerCLIRunner = func(_ context.Context, args ...string) ([]byte, error) {
-		if args[0] == "image" && args[1] == "ls" {
-			output := "sha256:1122334455667788|nginx|alpine|94.5MB|2026-11-05 22:55:10 +0300 MSK|sha256:fed7e14be83cbd2661a75cdc5b872d936cf155d46c327084d30b8df19ae88d72\n" +
-				"sha256:9988776655443322|<none>|<none>|120MB|2026-10-02 11:10:55 +0300 MSK|<none>\n"
-			return []byte(output), nil
+
+	t.Run("valid json lines including special characters", func(t *testing.T) {
+		var gotArgs []string
+		engine.DockerCLIRunner = func(_ context.Context, args ...string) ([]byte, error) {
+			gotArgs = args
+			if len(args) >= 2 && args[0] == "image" && args[1] == "ls" {
+				output := `{"ID":"sha256:1122334455667788","Repository":"registry.local/app|web","Tag":"alpine","Size":"94.5MB","CreatedAt":"2026-11-05 22:55:10 +0300 MSK","Digest":"sha256:fed7e14be83cbd2661a75cdc5b872d936cf155d46c327084d30b8df19ae88d72"}` + "\n" +
+					`{"ID":"sha256:9988776655443322","Repository":"<none>","Tag":"<none>","Size":"120MB","CreatedAt":"2026-10-02 11:10:55 +0300 MSK","Digest":"<none>"}` + "\n"
+				return []byte(output), nil
+			}
+			return nil, errors.New("unexpected command")
 		}
-		return nil, errors.New("unexpected command")
-	}
 
-	images, err := GetDockerImages()
-	if err != nil {
-		t.Fatalf("GetDockerImages() returned an error: %v", err)
-	}
+		images, err := GetDockerImages()
+		if err != nil {
+			t.Fatalf("GetDockerImages() returned an error: %v", err)
+		}
+		if len(gotArgs) < 2 || gotArgs[len(gotArgs)-2] != "--format" || gotArgs[len(gotArgs)-1] != "{{json .}}" {
+			t.Fatalf("expected --format {{json .}}, got args: %v", gotArgs)
+		}
+		if len(images) != 2 {
+			t.Fatalf("expected 2 images, got %d", len(images))
+		}
+		if images[0].Repository != "registry.local/app|web" || images[0].Tag != "alpine" {
+			t.Errorf("unexpected first image: %#v", images[0])
+		}
+		if images[0].Size <= 0 {
+			t.Errorf("expected positive parsed size, got %d", images[0].Size)
+		}
+		if images[1].Repository != "<none>" || !images[1].Dangling {
+			t.Errorf("unexpected second image: %#v", images[1])
+		}
+	})
 
-	if len(images) != 2 {
-		t.Fatalf("expected 2 images, got %d", len(images))
-	}
-	if images[0].Repository != "nginx" || images[0].Tag != "alpine" {
-		t.Errorf("unexpected first image: %#v", images[0])
-	}
-	if images[0].Size <= 0 {
-		t.Errorf("expected positive parsed size, got %d", images[0].Size)
-	}
-	if images[1].Repository != "<none>" || !images[1].Dangling {
-		t.Errorf("unexpected second image: %#v", images[1])
-	}
+	t.Run("empty output returns empty list", func(t *testing.T) {
+		engine.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+			return []byte("   \n\n"), nil
+		}
+		images, err := GetDockerImages()
+		if err != nil {
+			t.Fatalf("expected nil error on empty output, got: %v", err)
+		}
+		if len(images) != 0 {
+			t.Errorf("expected 0 images, got %d", len(images))
+		}
+	})
+
+	t.Run("malformed json returns error", func(t *testing.T) {
+		engine.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+			return []byte(`{"ID":"abc"` + "\n"), nil
+		}
+		_, err := GetDockerImages()
+		if err == nil || !strings.Contains(err.Error(), "parse Docker images JSON") {
+			t.Errorf("expected JSON parse error, got: %v", err)
+		}
+	})
 }
 
 func TestGetDockerImagesError(t *testing.T) {
@@ -138,12 +168,12 @@ func TestGetDockerImagesError(t *testing.T) {
 
 	engine.DockerSocketFinder = func() string { return "" }
 	engine.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
-		return nil, errors.New("docker daemon is not running")
+		return []byte("   "), errors.New("docker daemon is not running")
 	}
 
 	_, err := GetDockerImages()
-	if err == nil {
-		t.Fatal("expected error, got nil")
+	if err == nil || !strings.Contains(err.Error(), "list Docker images failed") || !strings.Contains(err.Error(), "docker daemon is not running") {
+		t.Fatalf("expected contextual error, got: %v", err)
 	}
 }
 
@@ -447,5 +477,14 @@ func TestRemoveDockerImage_Workflows(t *testing.T) {
 	err = RemoveDockerImage("img-fail", false)
 	if err == nil || !strings.Contains(err.Error(), "No such image") {
 		t.Errorf("expected No such image error, got: %v", err)
+	}
+
+	// 6. CLI runner failure with empty output still returns contextual error
+	engine.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+		return []byte("   "), errors.New("exit status 1")
+	}
+	err = RemoveDockerImage("img-empty-out", false)
+	if err == nil || !strings.Contains(err.Error(), "remove image img-empty-out failed") || !strings.Contains(err.Error(), "exit status 1") {
+		t.Errorf("expected contextual error for empty CLI output, got: %v", err)
 	}
 }

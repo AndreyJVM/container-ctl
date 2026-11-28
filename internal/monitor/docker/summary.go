@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -29,7 +30,7 @@ func fetchDockerSummaryViaSocket(sockPath string, summary *DockerSummary) bool {
 		resp, err := client.Do(reqInfo)
 		if err == nil {
 			if resp.StatusCode == http.StatusOK {
-				if err := json.NewDecoder(resp.Body).Decode(&infoData); err == nil {
+				if err := json.NewDecoder(io.LimitReader(resp.Body, MaxAPIResponseBytes)).Decode(&infoData); err == nil {
 					infoSuccess = true
 				}
 			}
@@ -56,7 +57,7 @@ func fetchDockerSummaryViaSocket(sockPath string, summary *DockerSummary) bool {
 	}
 
 	var rawContainers []rawSocketContainer
-	if err := json.NewDecoder(respC.Body).Decode(&rawContainers); err != nil {
+	if err := json.NewDecoder(io.LimitReader(respC.Body, MaxAPIResponseBytes)).Decode(&rawContainers); err != nil {
 		return false
 	}
 

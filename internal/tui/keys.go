@@ -329,14 +329,10 @@ func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.isFilterableTab() && !m.isFiltering {
 			m.openModal(ModalPrune)
 			m.pruneConfirm = 0
-			usage, err := getDockerDiskUsage()
-			m.pruneUsage = usage
-			if err != nil {
-				m.pruneUsageErr = err.Error()
-			} else {
-				m.pruneUsageErr = ""
-			}
-			return m, nil
+			m.pruneUsage = monitor.DockerDiskUsage{}
+			m.pruneUsageErr = ""
+			m.pruneUsageLoading = true
+			return m, fetchDiskUsageCmd()
 		}
 
 	// Open container localhost port URL in browser / copy URL.

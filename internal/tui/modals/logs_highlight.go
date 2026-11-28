@@ -3,10 +3,44 @@ package modals
 import (
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/AndreyJVM/container-ctl/internal/tui/theme"
 	"github.com/charmbracelet/lipgloss"
 )
+
+const maxLogMatcherCacheEntries = 32
+
+type cachedLogMatcher struct {
+	match   func(string) bool
+	re      *regexp.Regexp
+	isRegex bool
+}
+
+var (
+	logMatcherCacheMu sync.RWMutex
+	logMatcherCache   = make(map[string]cachedLogMatcher)
+)
+
+// LogMatcher holds a compiled log filter matcher and optional regexp for reuse across renders.
+type LogMatcher struct {
+	Query   string
+	Match   func(string) bool
+	Regex   *regexp.Regexp
+	IsRegex bool
+}
+
+// NewLogMatcher compiles (or retrieves from cache) a reusable LogMatcher for query.
+func NewLogMatcher(query string) LogMatcher {
+	q := strings.TrimSpace(query)
+	match, re, isRegex := CompileLogMatcher(q)
+	return LogMatcher{
+		Query:   q,
+		Match:   match,
+		Regex:   re,
+		IsRegex: isRegex,
+	}
+}
 
 var (
 	// SearchHighlightStyle highlights search/regex matches with black text on amber background.
@@ -35,6 +69,7 @@ var (
 )
 
 // CompileLogMatcher returns a matcher function and compiled regexp for searching logs.
+// Compiled matchers are cached to avoid repeated regexp compilation on every render frame.
 // If query is valid regex, it uses case-insensitive regex matching.
 // If query contains invalid regex syntax, it gracefully falls back to case-insensitive literal substring.
 func CompileLogMatcher(query string) (func(string) bool, *regexp.Regexp, bool) {
@@ -43,18 +78,43 @@ func CompileLogMatcher(query string) (func(string) bool, *regexp.Regexp, bool) {
 		return func(string) bool { return true }, nil, false
 	}
 
+	logMatcherCacheMu.RLock()
+	if cached, ok := logMatcherCache[q]; ok {
+		logMatcherCacheMu.RUnlock()
+		return cached.match, cached.re, cached.isRegex
+	}
+	logMatcherCacheMu.RUnlock()
+
+	var entry cachedLogMatcher
 	// Try compiling as regex
 	if re, err := regexp.Compile("(?i)" + q); err == nil {
-		return func(line string) bool {
-			return re.MatchString(line)
-		}, re, true
+		entry = cachedLogMatcher{
+			match: func(line string) bool {
+				return re.MatchString(line)
+			},
+			re:      re,
+			isRegex: true,
+		}
+	} else {
+		// Fallback to literal case-insensitive substring match
+		lowerQ := strings.ToLower(q)
+		entry = cachedLogMatcher{
+			match: func(line string) bool {
+				return strings.Contains(strings.ToLower(line), lowerQ)
+			},
+			re:      nil,
+			isRegex: false,
+		}
 	}
 
-	// Fallback to literal case-insensitive substring match
-	lowerQ := strings.ToLower(q)
-	return func(line string) bool {
-		return strings.Contains(strings.ToLower(line), lowerQ)
-	}, nil, false
+	logMatcherCacheMu.Lock()
+	if len(logMatcherCache) >= maxLogMatcherCacheEntries {
+		logMatcherCache = make(map[string]cachedLogMatcher, maxLogMatcherCacheEntries)
+	}
+	logMatcherCache[q] = entry
+	logMatcherCacheMu.Unlock()
+
+	return entry.match, entry.re, entry.isRegex
 }
 
 // HighlightLogLine applies syntax highlighting (timestamps, log levels, HTTP methods)

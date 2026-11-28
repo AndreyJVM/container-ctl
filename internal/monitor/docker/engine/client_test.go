@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -291,5 +292,114 @@ func TestGetSocketHTTPClient_DialContext(t *testing.T) {
 
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("expected 200 OK, got %d", resp.StatusCode)
+	}
+}
+
+func TestReadLimited(t *testing.T) {
+	data, err := ReadLimited(strings.NewReader("hello"), 5)
+	if err != nil || string(data) != "hello" {
+		t.Fatalf("expected exact limit read to succeed, got %q, err=%v", string(data), err)
+	}
+
+	if _, err := ReadLimited(strings.NewReader("hello!"), 5); err == nil || !strings.Contains(err.Error(), "exceeds 5 byte limit") {
+		t.Errorf("expected limit exceeded error, got %v", err)
+	}
+
+	if _, err := ReadLimited(nil, 5); err == nil {
+		t.Errorf("expected error for nil reader")
+	}
+}
+
+func TestReadHTTPError(t *testing.T) {
+	errEmpty := ReadHTTPError(mockStringResponse(http.StatusNotFound, "   \n"))
+	if errEmpty == nil || !strings.Contains(errEmpty.Error(), "HTTP 404") || !strings.Contains(errEmpty.Error(), "Not Found") {
+		t.Errorf("expected HTTP 404 (Not Found), got %v", errEmpty)
+	}
+
+	errBody := ReadHTTPError(mockStringResponse(http.StatusConflict, "  container still running \n"))
+	if errBody == nil || errBody.Error() != "HTTP 409: container still running" {
+		t.Errorf("expected trimmed HTTP 409 error, got %v", errBody)
+	}
+
+	oversized := strings.Repeat("x", int(MaxErrorBodyBytes)+100)
+	errOversized := ReadHTTPError(mockStringResponse(http.StatusInternalServerError, oversized))
+	if errOversized == nil || len(errOversized.Error()) > int(MaxErrorBodyBytes)+32 {
+		t.Errorf("expected bounded error message, got length %d", len(errOversized.Error()))
+	}
+}
+
+func TestFormatCLIError(t *testing.T) {
+	baseErr := os.ErrNotExist
+
+	err1 := FormatCLIError("start container", "web", nil, baseErr)
+	if err1 == nil || !strings.Contains(err1.Error(), "start container web failed") || !strings.Contains(err1.Error(), baseErr.Error()) {
+		t.Errorf("unexpected FormatCLIError with empty output: %v", err1)
+	}
+
+	err2 := FormatCLIError("remove image", "alpine", []byte("  No such image  \n"), baseErr)
+	if err2 == nil || !strings.Contains(err2.Error(), "remove image alpine failed") || !strings.Contains(err2.Error(), "No such image") {
+		t.Errorf("unexpected FormatCLIError with output: %v", err2)
+	}
+
+	err3 := FormatCLIError("prune system", "", []byte("   "), nil)
+	if err3 == nil || err3.Error() == "" {
+		t.Errorf("FormatCLIError must never return nil or empty error, got %v", err3)
+	}
+}
+
+func TestFetchDockerResourceJSON_ExceedsLimit(t *testing.T) {
+	origFactory := SocketClientFactory
+	defer func() { SocketClientFactory = origFactory }()
+
+	oversized := bytes.Repeat([]byte(" "), int(MaxAPIResponseBytes)+1)
+	SocketClientFactory = func(_ string) *http.Client {
+		return newMockHTTPClient(func(_ *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(bytes.NewReader(oversized)),
+				Header:     make(http.Header),
+			}, nil
+		})
+	}
+
+	var out map[string]any
+	err := FetchDockerResourceJSON("/tmp/mock.sock", "/containers/json", &out)
+	if err == nil || !strings.Contains(err.Error(), "byte limit") {
+		t.Errorf("expected byte limit error, got %v", err)
+	}
+}
+
+func TestFindDockerSocket_RejectsUnsafeOverrides(t *testing.T) {
+	origFinder := DockerSocketFinder
+	defer func() { DockerSocketFinder = origFinder }()
+
+	origDockerHost := os.Getenv("DOCKER_HOST")
+	origContainerHost := os.Getenv("CONTAINER_HOST")
+	origPodmanSocket := os.Getenv("PODMAN_SOCKET")
+	defer func() {
+		_ = os.Setenv("DOCKER_HOST", origDockerHost)
+		_ = os.Setenv("CONTAINER_HOST", origContainerHost)
+		_ = os.Setenv("PODMAN_SOCKET", origPodmanSocket)
+		SetCustomSocketPath("")
+	}()
+	_ = os.Unsetenv("DOCKER_HOST")
+	_ = os.Unsetenv("CONTAINER_HOST")
+	_ = os.Unsetenv("PODMAN_SOCKET")
+
+	tmpDir := t.TempDir()
+	relSock := filepath.Join(tmpDir, "local.sock")
+	if err := os.WriteFile(relSock, nil, 0600); err != nil {
+		t.Fatalf("failed to create sock placeholder: %v", err)
+	}
+
+	origWD, _ := os.Getwd()
+	defer func() { _ = os.Chdir(origWD) }()
+	_ = os.Chdir(tmpDir)
+
+	for _, bad := range []string{"./local.sock", "local.sock", "tcp://127.0.0.1:2375", tmpDir} {
+		SetCustomSocketPath(bad)
+		if resolved := resolveLocalUnixSocket(bad); resolved != "" {
+			t.Errorf("resolveLocalUnixSocket(%q) = %q, want empty", bad, resolved)
+		}
 	}
 }

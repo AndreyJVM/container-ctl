@@ -634,3 +634,43 @@ modules:
 		t.Errorf("expected runProgram to be called")
 	}
 }
+
+func TestRun_PrintConfig_CWDWarning(t *testing.T) {
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd error: %v", err)
+	}
+	defer func() { _ = os.Chdir(origWD) }()
+
+	origHome := os.Getenv("HOME")
+	origXDG := os.Getenv("XDG_CONFIG_HOME")
+	origEnvCfg := os.Getenv("DOCKPULSE_CONFIG")
+	defer func() {
+		_ = os.Setenv("HOME", origHome)
+		_ = os.Setenv("XDG_CONFIG_HOME", origXDG)
+		_ = os.Setenv("DOCKPULSE_CONFIG", origEnvCfg)
+	}()
+
+	tmpHome := t.TempDir()
+	tmpWork := t.TempDir()
+	_ = os.Setenv("HOME", tmpHome)
+	_ = os.Setenv("XDG_CONFIG_HOME", filepath.Join(tmpHome, ".config"))
+	_ = os.Unsetenv("DOCKPULSE_CONFIG")
+
+	cwdFile := filepath.Join(tmpWork, "container-ctl.yaml")
+	if err := os.WriteFile(cwdFile, []byte("interval: 3s\n"), 0600); err != nil {
+		t.Fatalf("write cwd file: %v", err)
+	}
+	if err := os.Chdir(tmpWork); err != nil {
+		t.Fatalf("chdir error: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if err := run([]string{"--print-config"}, &stdout, &stderr); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "# Warning: auto-loaded config from current directory (container-ctl.yaml)") {
+		t.Errorf("expected CWD auto-load warning in --print-config output, got:\n%s", out)
+	}
+}

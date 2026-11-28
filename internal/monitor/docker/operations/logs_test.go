@@ -194,3 +194,34 @@ func TestCleanLogSnippet(t *testing.T) {
 		t.Errorf("CleanLogSnippet with 0 maxLines = %q, want %q", got, expected)
 	}
 }
+
+func TestDemuxDockerLogs_TruncatesAtLimit(t *testing.T) {
+	t.Run("plain text exceeding MaxLogReadBytes is capped with notice", func(t *testing.T) {
+		oversized := strings.Repeat("a", int(engine.MaxLogReadBytes)+256)
+		res := DemuxDockerLogs(strings.NewReader(oversized))
+		if !strings.HasSuffix(res, "\n... [logs truncated at 4 MiB limit]") {
+			t.Errorf("expected truncation notice suffix, got suffix %q", res[max(0, len(res)-64):])
+		}
+		if int64(len(res)) > engine.MaxLogReadBytes+64 {
+			t.Errorf("expected output bounded near MaxLogReadBytes, got %d", len(res))
+		}
+	})
+
+	t.Run("multiplexed frame exceeding MaxLogReadBytes drops header and caps safely", func(t *testing.T) {
+		var buf bytes.Buffer
+		payloadLen := int(engine.MaxLogReadBytes) + 128
+		var hdr [8]byte
+		hdr[0] = 1
+		binary.BigEndian.PutUint32(hdr[4:8], uint32(payloadLen))
+		buf.Write(hdr[:])
+		buf.Write(bytes.Repeat([]byte("b"), payloadLen))
+
+		res := DemuxDockerLogs(&buf)
+		if !strings.HasSuffix(res, "\n... [logs truncated at 4 MiB limit]") {
+			t.Errorf("expected truncation notice suffix, got %q", res[max(0, len(res)-64):])
+		}
+		if strings.HasPrefix(res, string(hdr[:])) {
+			t.Errorf("expected binary 8-byte frame header to be stripped on truncated frame")
+		}
+	})
+}

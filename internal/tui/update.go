@@ -29,6 +29,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case inspectFetchedMsg:
 		return m.handleInspectFetched(msg)
 
+	case diskUsageFetchedMsg:
+		return m.handleDiskUsageFetched(msg)
+
 	case actions.DataFetchedMsg:
 		m.applyActionsData(msg)
 		return m, nil
@@ -149,5 +152,19 @@ func (m Model) handleInspectFetched(msg inspectFetchedMsg) (tea.Model, tea.Cmd) 
 	m.inspectCopyID = msg.copyID
 	m.inspectScroll = 0
 	m.openModal(ModalInspect)
+	return m, nil
+}
+
+func (m Model) handleDiskUsageFetched(msg diskUsageFetchedMsg) (tea.Model, tea.Cmd) {
+	if m.activeModal != ModalPrune {
+		return m, nil
+	}
+	m.pruneUsageLoading = false
+	m.pruneUsage = msg.usage
+	if msg.err != nil {
+		m.pruneUsageErr = msg.err.Error()
+	} else {
+		m.pruneUsageErr = ""
+	}
 	return m, nil
 }

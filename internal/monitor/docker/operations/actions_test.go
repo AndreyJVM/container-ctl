@@ -2,6 +2,7 @@ package operations
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -179,5 +180,66 @@ func TestRemoveContainer_CLIFallback(t *testing.T) {
 
 	if err := RemoveContainer("test-rm-cli"); err != nil {
 		t.Errorf("RemoveContainer CLI failed: %v", err)
+	}
+}
+
+func TestContainerActions_EmptyCLIOutputError(t *testing.T) {
+	origFinder := engine.DockerSocketFinder
+	origRunner := engine.DockerCLIRunner
+	defer func() {
+		engine.DockerSocketFinder = origFinder
+		engine.DockerCLIRunner = origRunner
+	}()
+
+	engine.DockerSocketFinder = func() string { return "" }
+	engine.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+		return []byte("   "), errors.New("exit status 1")
+	}
+
+	if err := StartContainer("c-empty"); err == nil || !strings.Contains(err.Error(), "start container c-empty failed") || !strings.Contains(err.Error(), "exit status 1") {
+		t.Errorf("expected contextual error from StartContainer, got: %v", err)
+	}
+	if err := RemoveContainer("c-empty"); err == nil || !strings.Contains(err.Error(), "remove container c-empty failed") || !strings.Contains(err.Error(), "exit status 1") {
+		t.Errorf("expected contextual error from RemoveContainer, got: %v", err)
+	}
+}
+
+func TestContainerActions_SeparateSocketAndCLITimeouts(t *testing.T) {
+	origFinder := engine.DockerSocketFinder
+	origFactory := engine.SocketClientFactory
+	origRunner := engine.DockerCLIRunner
+	defer func() {
+		engine.DockerSocketFinder = origFinder
+		engine.SocketClientFactory = origFactory
+		engine.DockerCLIRunner = origRunner
+	}()
+
+	engine.DockerSocketFinder = func() string { return "/tmp/mock.sock" }
+	engine.SocketClientFactory = func(_ string) *http.Client {
+		return newMockHTTPClient(func(req *http.Request) (*http.Response, error) {
+			if _, ok := req.Context().Deadline(); !ok {
+				t.Errorf("expected socket request context to have deadline")
+			}
+			return nil, context.DeadlineExceeded
+		})
+	}
+
+	cliCalled := false
+	engine.DockerCLIRunner = func(ctx context.Context, args ...string) ([]byte, error) {
+		cliCalled = true
+		if ctx.Err() != nil {
+			t.Errorf("expected fresh CLI context without inherited socket timeout error, got %v", ctx.Err())
+		}
+		if _, ok := ctx.Deadline(); !ok {
+			t.Errorf("expected CLI fallback context to have explicit deadline")
+		}
+		return []byte("ok"), nil
+	}
+
+	if err := StartContainer("c-timeout"); err != nil {
+		t.Fatalf("expected CLI fallback to succeed after socket timeout, got: %v", err)
+	}
+	if !cliCalled {
+		t.Errorf("expected CLI fallback to be called")
 	}
 }

@@ -26,6 +26,12 @@ func TestRenderPrune(t *testing.T) {
 		t.Errorf("expected prune menu items, got: %s", menuView)
 	}
 
+	// Loading view preserves title and action menu while showing loading status
+	loadingView := RenderPruneState(monitor.DockerDiskUsage{}, "", 0, true)
+	if !strings.Contains(loadingView, "Loading disk usage...") || !strings.Contains(loadingView, "[1]") {
+		t.Errorf("expected loading state with action menu in prune view, got: %s", loadingView)
+	}
+
 	// Confirmation step view
 	confirmView := RenderPrune(usage, "", 1)
 	if !strings.Contains(confirmView, "WARNING:") || !strings.Contains(confirmView, "[Y]") {

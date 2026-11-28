@@ -32,96 +32,92 @@ func fetchDataCmd() tea.Cmd {
 	}
 }
 
-func wrapAction(cmd tea.Cmd) tea.Cmd {
-	return cmd
-}
-
 func makeActionCmd(action func() error, errPrefix, successMsg string) tea.Cmd {
 	return actions.MakeActionCmd(action, errPrefix, successMsg)
 }
 
 func startContainerCmd(id, name string) tea.Cmd {
-	return wrapAction(actions.StartContainer(id, name))
+	return actions.StartContainer(id, name)
 }
 
 func stopContainerCmd(id, name string) tea.Cmd {
-	return wrapAction(actions.StopContainer(id, name))
+	return actions.StopContainer(id, name)
 }
 
 func restartContainerCmd(id, name string) tea.Cmd {
-	return wrapAction(actions.RestartContainer(id, name))
+	return actions.RestartContainer(id, name)
 }
 
 func killContainerCmd(id, name string) tea.Cmd {
-	return wrapAction(actions.KillContainer(id, name))
+	return actions.KillContainer(id, name)
 }
 
 func removeContainerCmd(id, name string) tea.Cmd {
-	return wrapAction(actions.RemoveContainer(id, name))
+	return actions.RemoveContainer(id, name)
 }
 
 func batchStartContainersCmd(items []monitor.ContainerItem) tea.Cmd {
-	return wrapAction(actions.BatchStartContainers(items))
+	return actions.BatchStartContainers(items)
 }
 
 func batchStopContainersCmd(items []monitor.ContainerItem) tea.Cmd {
-	return wrapAction(actions.BatchStopContainers(items))
+	return actions.BatchStopContainers(items)
 }
 
 func batchRestartContainersCmd(items []monitor.ContainerItem) tea.Cmd {
-	return wrapAction(actions.BatchRestartContainers(items))
+	return actions.BatchRestartContainers(items)
 }
 
 func batchKillContainersCmd(items []monitor.ContainerItem) tea.Cmd {
-	return wrapAction(actions.BatchKillContainers(items))
+	return actions.BatchKillContainers(items)
 }
 
 func batchRemoveContainersCmd(items []monitor.ContainerItem) tea.Cmd {
-	return wrapAction(actions.BatchRemoveContainers(items))
+	return actions.BatchRemoveContainers(items)
 }
 
 func removeImageCmd(id, name string, force bool) tea.Cmd {
-	return wrapAction(actions.RemoveImage(id, name, force))
+	return actions.RemoveImage(id, name, force)
 }
 
 func removeNetworkCmd(id, name string) tea.Cmd {
-	return wrapAction(actions.RemoveNetwork(id, name))
+	return actions.RemoveNetwork(id, name)
 }
 
 func removeVolumeCmd(name string, force bool) tea.Cmd {
-	return wrapAction(actions.RemoveVolume(name, force))
+	return actions.RemoveVolume(name, force)
 }
 
 func batchRemoveImagesCmd(items []monitor.DockerImage, force bool) tea.Cmd {
-	return wrapAction(actions.BatchRemoveImages(items, force))
+	return actions.BatchRemoveImages(items, force)
 }
 
 func batchRemoveNetworksCmd(items []monitor.DockerNetwork) tea.Cmd {
-	return wrapAction(actions.BatchRemoveNetworks(items))
+	return actions.BatchRemoveNetworks(items)
 }
 
 func batchRemoveVolumesCmd(items []monitor.DockerVolume, force bool) tea.Cmd {
-	return wrapAction(actions.BatchRemoveVolumes(items, force))
+	return actions.BatchRemoveVolumes(items, force)
 }
 
 func startComposeCmd(name string, containers []monitor.ContainerItem) tea.Cmd {
-	return wrapAction(actions.StartCompose(name, containers))
+	return actions.StartCompose(name, containers)
 }
 
 func stopComposeCmd(name string, containers []monitor.ContainerItem) tea.Cmd {
-	return wrapAction(actions.StopCompose(name, containers))
+	return actions.StopCompose(name, containers)
 }
 
 func restartComposeCmd(name string, containers []monitor.ContainerItem) tea.Cmd {
-	return wrapAction(actions.RestartCompose(name, containers))
+	return actions.RestartCompose(name, containers)
 }
 
 func downComposeCmd(name string, containers []monitor.ContainerItem) tea.Cmd {
-	return wrapAction(actions.DownCompose(name, containers))
+	return actions.DownCompose(name, containers)
 }
 
 func scaleSwarmServiceCmd(id, name string, replicas int) tea.Cmd {
-	return wrapAction(actions.ScaleSwarmService(id, name, replicas))
+	return actions.ScaleSwarmService(id, name, replicas)
 }
 
 func executePrune(option int) (string, error) {
@@ -129,50 +125,45 @@ func executePrune(option int) (string, error) {
 }
 
 func pruneCmd(option int) tea.Cmd {
-	return wrapAction(actions.Prune(option))
+	return actions.Prune(option)
+}
+
+func fetchDiskUsageCmd() tea.Cmd {
+	return func() tea.Msg {
+		usage, err := getDockerDiskUsage()
+		return diskUsageFetchedMsg{usage: usage, err: err}
+	}
+}
+
+func buildLogsFetchedMsg(targetName, targetID, logs string, err error, refresh bool) logsFetchedMsg {
+	if err != nil {
+		return logsFetchedMsg{targetName: targetName, targetID: targetID, err: err, refresh: refresh}
+	}
+	var lines []string
+	if trimmed := strings.TrimSpace(logs); trimmed != "" {
+		lines = strings.Split(trimmed, "\n")
+	}
+	return logsFetchedMsg{targetName: targetName, targetID: targetID, lines: lines, refresh: refresh}
 }
 
 func fetchContainerLogsCmd(id, name string, tail int, refresh bool) tea.Cmd {
 	return func() tea.Msg {
 		logs, err := monitor.GetContainerLogs(id, tail)
-		if err != nil {
-			return logsFetchedMsg{targetName: name, targetID: id, err: err, refresh: refresh}
-		}
-		var lines []string
-		if trimmed := strings.TrimSpace(logs); trimmed != "" {
-			lines = strings.Split(trimmed, "\n")
-		}
-		return logsFetchedMsg{targetName: name, targetID: id, lines: lines, refresh: refresh}
+		return buildLogsFetchedMsg(name, id, logs, err, refresh)
 	}
 }
 
 func fetchComposeLogsCmd(name string, containers []monitor.ContainerItem, tail int, refresh bool) tea.Cmd {
 	return func() tea.Msg {
 		logs, err := monitor.GetComposeProjectLogs(name, containers, tail)
-		targetName := "Compose: " + name
-		if err != nil {
-			return logsFetchedMsg{targetName: targetName, targetID: name, err: err, refresh: refresh}
-		}
-		var lines []string
-		if trimmed := strings.TrimSpace(logs); trimmed != "" {
-			lines = strings.Split(trimmed, "\n")
-		}
-		return logsFetchedMsg{targetName: targetName, targetID: name, lines: lines, refresh: refresh}
+		return buildLogsFetchedMsg("Compose: "+name, name, logs, err, refresh)
 	}
 }
 
 func fetchSwarmLogsCmd(id, name string, tail int, refresh bool) tea.Cmd {
 	return func() tea.Msg {
 		logs, err := monitor.GetSwarmServiceLogs(id, tail)
-		targetName := "Swarm: " + name
-		if err != nil {
-			return logsFetchedMsg{targetName: targetName, targetID: id, err: err, refresh: refresh}
-		}
-		var lines []string
-		if trimmed := strings.TrimSpace(logs); trimmed != "" {
-			lines = strings.Split(trimmed, "\n")
-		}
-		return logsFetchedMsg{targetName: targetName, targetID: id, lines: lines, refresh: refresh}
+		return buildLogsFetchedMsg("Swarm: "+name, id, logs, err, refresh)
 	}
 }
 

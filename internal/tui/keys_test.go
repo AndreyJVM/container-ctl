@@ -376,10 +376,21 @@ func TestHandleMainKeys_ModalTriggers(t *testing.T) {
 		for _, key := range []string{"c", "C"} {
 			m := newFastTestModel()
 			m.activeTab = TabDocker
-			res, _ := m.handleMainKeys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
+			res, cmd := m.handleMainKeys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
 			m = res.(Model)
 			if m.activeModal != ModalPrune {
 				t.Errorf("key %q: expected ModalPrune, got %s", key, m.activeModal)
+			}
+			if !m.pruneUsageLoading {
+				t.Errorf("key %q: expected pruneUsageLoading=true immediately after key press", key)
+			}
+			if cmd == nil {
+				t.Fatalf("key %q: expected non-nil async fetchDiskUsageCmd", key)
+			}
+			res, _ = m.Update(cmd())
+			m = res.(Model)
+			if m.pruneUsageLoading {
+				t.Errorf("key %q: expected pruneUsageLoading=false after diskUsageFetchedMsg", key)
 			}
 			if m.pruneUsage.TotalSize != 1024 {
 				t.Errorf("expected pruneUsage.TotalSize 1024, got %d", m.pruneUsage.TotalSize)
@@ -396,10 +407,18 @@ func TestHandleMainKeys_ModalTriggers(t *testing.T) {
 
 		m := newFastTestModel()
 		m.activeTab = TabDocker
-		res, _ := m.handleMainKeys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+		res, cmd := m.handleMainKeys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
 		m = res.(Model)
 		if m.activeModal != ModalPrune {
 			t.Errorf("expected ModalPrune, got %s", m.activeModal)
+		}
+		if cmd == nil {
+			t.Fatalf("expected non-nil async fetchDiskUsageCmd")
+		}
+		res, _ = m.Update(cmd())
+		m = res.(Model)
+		if m.pruneUsageLoading {
+			t.Errorf("expected pruneUsageLoading=false after error message")
 		}
 		if m.pruneUsageErr != "daemon down" {
 			t.Errorf("expected pruneUsageErr 'daemon down', got %q", m.pruneUsageErr)

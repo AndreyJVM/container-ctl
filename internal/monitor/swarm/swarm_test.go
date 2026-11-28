@@ -82,8 +82,18 @@ func TestGetSwarmSummary_CLIFallback(t *testing.T) {
 	}()
 
 	docker.DockerSocketFinder = func() string { return "" }
-	docker.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
-		return []byte("active true 4 2"), nil
+	docker.DockerCLIRunner = func(_ context.Context, args ...string) ([]byte, error) {
+		if len(args) > 0 {
+			switch args[0] {
+			case "info":
+				return []byte("active true 4 2"), nil
+			case "node":
+				return []byte(`{"ID":"node1234567890","Hostname":"mgr-1","Status":"Ready","Availability":"Active","ManagerStatus":"Leader"}` + "\n"), nil
+			case "service":
+				return []byte(`{"ID":"svc1234567890","Name":"web","Mode":"replicated","Replicas":"2/2","Image":"nginx:alpine","Ports":""}` + "\n"), nil
+			}
+		}
+		return []byte(""), nil
 	}
 
 	summary := GetSwarmSummary()
@@ -92,6 +102,12 @@ func TestGetSwarmSummary_CLIFallback(t *testing.T) {
 	}
 	if summary.NodesCount != 4 || summary.ManagersCount != 2 {
 		t.Errorf("expected 4 nodes, 2 managers, got %d/%d", summary.NodesCount, summary.ManagersCount)
+	}
+	if len(summary.Nodes) != 1 || summary.Nodes[0].Role != "manager" || !summary.Nodes[0].IsLeader {
+		t.Errorf("expected 1 parsed leader manager node, got %+v", summary.Nodes)
+	}
+	if len(summary.Services) != 1 || summary.Services[0].Name != "web" {
+		t.Errorf("expected 1 parsed service, got %+v", summary.Services)
 	}
 }
 
@@ -158,5 +174,40 @@ func mockStringResponse(statusCode int, body string) *http.Response {
 		StatusCode: statusCode,
 		Body:       io.NopCloser(strings.NewReader(body)),
 		Header:     make(http.Header),
+	}
+}
+
+func TestFetchSocketAPI_ExceedsLimit(t *testing.T) {
+	oversized := bytes.Repeat([]byte("a"), int(docker.MaxAPIResponseBytes)+1)
+	client := newMockHTTPClient(func(_ *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(bytes.NewReader(oversized)),
+			Header:     make(http.Header),
+		}, nil
+	})
+	if _, err := fetchSocketAPI(client, "/nodes", swarmTimeout); err == nil || !strings.Contains(err.Error(), "byte limit") {
+		t.Errorf("expected byte limit error, got %v", err)
+	}
+}
+
+func TestSwarmCLI_EmptyOutputErrors(t *testing.T) {
+	origFinder := docker.DockerSocketFinder
+	origRunner := docker.DockerCLIRunner
+	defer func() {
+		docker.DockerSocketFinder = origFinder
+		docker.DockerCLIRunner = origRunner
+	}()
+
+	docker.DockerSocketFinder = func() string { return "" }
+	docker.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+		return []byte("   "), context.DeadlineExceeded
+	}
+
+	if _, err := GetSwarmServiceLogs("svc-1", 10); err == nil || !strings.Contains(err.Error(), "get swarm service logs svc-1 failed") {
+		t.Errorf("expected contextual error from GetSwarmServiceLogs, got: %v", err)
+	}
+	if err := ScaleSwarmService("svc-1", 2); err == nil || !strings.Contains(err.Error(), "scale swarm service svc-1 failed") {
+		t.Errorf("expected contextual error from ScaleSwarmService, got: %v", err)
 	}
 }

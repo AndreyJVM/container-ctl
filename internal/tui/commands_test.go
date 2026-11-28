@@ -8,7 +8,6 @@ import (
 
 	"github.com/AndreyJVM/container-ctl/internal/monitor"
 	"github.com/AndreyJVM/container-ctl/internal/testutil"
-	"github.com/AndreyJVM/container-ctl/internal/tui/actions"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -160,57 +159,6 @@ func TestDataFetchedMsg(t *testing.T) {
 	if updated.dockerInfo.RunningContainers != 2 {
 		t.Errorf("expected 2 running containers, got: %d", updated.dockerInfo.RunningContainers)
 	}
-}
-
-func TestWrapAction(t *testing.T) {
-	t.Parallel()
-
-	t.Run("converts actions.FinishedMsg to actionFinishedMsg", func(t *testing.T) {
-		t.Parallel()
-		testErr := errors.New("underlying error")
-		cmd := wrapAction(func() tea.Msg {
-			return actions.FinishedMsg{
-				Message: "action done",
-				Err:     testErr,
-				Refresh: true,
-			}
-		})
-		res := cmd()
-		afm, ok := res.(actionFinishedMsg)
-		if !ok {
-			t.Fatalf("expected actionFinishedMsg, got %T", res)
-		}
-		if afm.Message != "action done" {
-			t.Errorf("expected message 'action done', got %q", afm.Message)
-		}
-		if !errors.Is(afm.Err, testErr) {
-			t.Errorf("expected error %v, got %v", testErr, afm.Err)
-		}
-		if !afm.Refresh {
-			t.Errorf("expected refresh=true")
-		}
-	})
-
-	t.Run("passes through non-FinishedMsg types untouched", func(t *testing.T) {
-		t.Parallel()
-		cmd := wrapAction(func() tea.Msg {
-			return "custom string msg"
-		})
-		res := cmd()
-		if s, ok := res.(string); !ok || s != "custom string msg" {
-			t.Errorf("expected 'custom string msg', got %v", res)
-		}
-	})
-
-	t.Run("passes through nil message", func(t *testing.T) {
-		t.Parallel()
-		cmd := wrapAction(func() tea.Msg {
-			return nil
-		})
-		if res := cmd(); res != nil {
-			t.Errorf("expected nil msg, got %v", res)
-		}
-	})
 }
 
 func TestMakeActionCmd(t *testing.T) {

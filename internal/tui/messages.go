@@ -83,3 +83,9 @@ func NewInspectFetchedMsg(targetID string, detail monitor.ContainerDetail, custo
 		err:         err,
 	}
 }
+
+// diskUsageFetchedMsg is dispatched asynchronously when Docker disk usage is retrieved for the prune modal.
+type diskUsageFetchedMsg struct {
+	usage monitor.DockerDiskUsage
+	err   error
+}

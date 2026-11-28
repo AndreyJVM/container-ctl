@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"io"
 	"net/http"
 	"os/exec"
 
@@ -10,7 +11,24 @@ import (
 const (
 	SocketDialTimeout   = engine.SocketDialTimeout
 	SocketClientTimeout = engine.SocketClientTimeout
+	MaxAPIResponseBytes = engine.MaxAPIResponseBytes
+	MaxLogReadBytes     = engine.MaxLogReadBytes
 )
+
+// ReadLimited reads from r up to limit bytes and returns an error if the stream exceeds limit.
+func ReadLimited(r io.Reader, limit int64) ([]byte, error) {
+	return engine.ReadLimited(r, limit)
+}
+
+// ReadHTTPError formats an HTTP error response with a bounded, trimmed body.
+func ReadHTTPError(resp *http.Response) error {
+	return engine.ReadHTTPError(resp)
+}
+
+// FormatCLIError formats a CLI command failure with operation, target, underlying error, and trimmed output.
+func FormatCLIError(op, target string, out []byte, err error) error {
+	return engine.FormatCLIError(op, target, out, err)
+}
 
 var (
 	DockerSocketFinder  = engine.FindDockerSocket

@@ -10,6 +10,7 @@ import (
 	"github.com/AndreyJVM/container-ctl/internal/module"
 	"github.com/AndreyJVM/container-ctl/internal/monitor"
 	"github.com/AndreyJVM/container-ctl/internal/tui/actions"
+	"github.com/AndreyJVM/container-ctl/internal/tui/modals"
 	"github.com/AndreyJVM/container-ctl/internal/tui/shell"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -225,6 +226,7 @@ type ModalState struct {
 	logsLines       []string
 	logsScroll      int
 	logsFilterQuery string
+	logsMatcher     modals.LogMatcher
 	logsFiltering   bool
 
 	// Inspect modal
@@ -260,9 +262,10 @@ type ModalState struct {
 	removeVolumeBatch       []monitor.DockerVolume
 
 	// Prune modal
-	pruneUsage    monitor.DockerDiskUsage
-	pruneUsageErr string
-	pruneConfirm  int // 0 - menu, 1 - containers, 2 - images, 3 - volumes, 4 - all
+	pruneUsage        monitor.DockerDiskUsage
+	pruneUsageErr     string
+	pruneUsageLoading bool
+	pruneConfirm      int // 0 - menu, 1 - containers, 2 - images, 3 - volumes, 4 - all
 
 	// Swarm scaling modal
 	swarmScaleTargetID   string
@@ -503,6 +506,7 @@ func (m *Model) openModal(modal ModalType) {
 	if modal == ModalLogs {
 		m.logsFiltering = false
 		m.logsFilterQuery = ""
+		m.logsMatcher = modals.LogMatcher{}
 	}
 	if modal == ModalInspect {
 		m.inspectScroll = 0
@@ -520,6 +524,7 @@ func (m *Model) closeModal() {
 
 	m.logsFiltering = false
 	m.logsFilterQuery = ""
+	m.logsMatcher = modals.LogMatcher{}
 	m.logsTargetName = ""
 	m.logsTargetID = ""
 	m.logsLines = nil
@@ -553,6 +558,7 @@ func (m *Model) closeModal() {
 
 	m.pruneUsage = monitor.DockerDiskUsage{}
 	m.pruneUsageErr = ""
+	m.pruneUsageLoading = false
 	m.pruneConfirm = 0
 
 	m.swarmScaleTargetID = ""

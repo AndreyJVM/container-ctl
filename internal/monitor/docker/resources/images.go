@@ -3,7 +3,6 @@ package resources
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -60,34 +59,39 @@ func GetDockerImages() ([]types.DockerImage, error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), engine.DefaultDockerTimeout)
 	defer cancel()
-	format := "{{.ID}}|{{.Repository}}|{{.Tag}}|{{.Size}}|{{.CreatedAt}}|{{.Digest}}"
-	out, err := engine.DockerCLIRunner(ctx, "image", "ls", "-a", "--no-trunc", "--format", format)
+	out, err := engine.DockerCLIRunner(ctx, "image", "ls", "-a", "--no-trunc", "--format", "{{json .}}")
 	if err != nil {
-		return nil, fmt.Errorf("failed to list Docker images: %w", err)
+		return nil, engine.FormatCLIError("list Docker images", "", out, err)
 	}
 
-	var images []types.DockerImage
-	for _, line := range NonEmptyLines(string(out)) {
-		parts := strings.SplitN(line, "|", 6)
-		if len(parts) != 6 {
-			continue
-		}
-		repo := parts[1]
-		tag := parts[2]
+	rawCLI, err := decodeJSONLines[struct {
+		ID         string   `json:"ID"`
+		Repository string   `json:"Repository"`
+		Tag        string   `json:"Tag"`
+		Size       flexSize `json:"Size"`
+		CreatedAt  string   `json:"CreatedAt"`
+		Digest     string   `json:"Digest"`
+	}](out)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse Docker images JSON: %w", err)
+	}
+
+	images := make([]types.DockerImage, 0, len(rawCLI))
+	for _, item := range rawCLI {
+		repo := item.Repository
+		tag := item.Tag
 		dangling := repo == "<none>" && tag == "<none>"
-		digest := cleanImageDigest(parts[5])
-		created := formatCLICreatedAt(parts[4])
 
 		images = append(images, types.DockerImage{
-			ID:         cleanImageID(parts[0]),
-			FullID:     parts[0],
+			ID:         cleanImageID(item.ID),
+			FullID:     item.ID,
 			Repository: repo,
 			Tag:        tag,
 			AllTags:    []string{fmt.Sprintf("%s:%s", repo, tag)},
-			Size:       parseSizeToBytes(parts[3]),
-			Created:    created,
+			Size:       int64(item.Size),
+			Created:    formatCLICreatedAt(item.CreatedAt),
 			Containers: -1,
-			Digest:     digest,
+			Digest:     cleanImageDigest(item.Digest),
 			InUse:      false,
 			Dangling:   dangling,
 		})
@@ -102,26 +106,14 @@ func RemoveDockerImage(imageID string, force bool) error {
 		return fmt.Errorf("image ID cannot be empty")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	sockPath := engine.DockerSocketFinder()
-	if sockPath != "" {
-		client := engine.SocketClientFactory(sockPath)
-		endpoint := fmt.Sprintf("http://localhost/images/%s?force=%t", url.PathEscape(imageID), force)
-		req, err := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint, nil)
-		if err == nil {
-			resp, err := client.Do(req)
-			if err == nil {
-				defer resp.Body.Close()
-				if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent {
-					return nil
-				}
-				body, _ := io.ReadAll(resp.Body)
-				return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))
-			}
+	if sockPath := engine.DockerSocketFinder(); sockPath != "" {
+		if handled, err := removeDockerImageViaSocket(sockPath, imageID, force); handled {
+			return err
 		}
 	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
 	args := []string{"rmi"}
 	if force {
 		args = append(args, "-f")
@@ -129,9 +121,31 @@ func RemoveDockerImage(imageID string, force bool) error {
 	args = append(args, imageID)
 	out, err := engine.DockerCLIRunner(ctx, args...)
 	if err != nil {
-		return fmt.Errorf("%s", strings.TrimSpace(string(out)))
+		return engine.FormatCLIError("remove image", imageID, out, err)
 	}
 	return nil
+}
+
+func removeDockerImageViaSocket(sockPath, imageID string, force bool) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	client := engine.SocketClientFactory(sockPath)
+	endpoint := fmt.Sprintf("http://localhost/images/%s?force=%t", url.PathEscape(imageID), force)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint, nil)
+	if err != nil {
+		return false, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent {
+		return true, nil
+	}
+	return true, engine.ReadHTTPError(resp)
 }
 
 func parseRepoTags(tags []string) (repo, tag string, dangling bool) {

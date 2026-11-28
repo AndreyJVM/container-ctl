@@ -441,3 +441,24 @@ func mockStringResponse(statusCode int, body string) *http.Response {
 		Header:     make(http.Header),
 	}
 }
+
+func TestPrune_EmptyCLIOutputError(t *testing.T) {
+	origFinder := docker.DockerSocketFinder
+	origRunner := docker.DockerCLIRunner
+	defer func() {
+		docker.DockerSocketFinder = origFinder
+		docker.DockerCLIRunner = origRunner
+	}()
+
+	docker.DockerSocketFinder = func() string { return "" }
+	docker.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+		return []byte("\n"), errors.New("exit status 1")
+	}
+
+	if _, err := PruneContainers(); err == nil || !strings.Contains(err.Error(), "prune containers failed") || !strings.Contains(err.Error(), "exit status 1") {
+		t.Errorf("expected contextual error from PruneContainers, got: %v", err)
+	}
+	if _, err := PruneAll(); err == nil || !strings.Contains(err.Error(), "prune system failed") || !strings.Contains(err.Error(), "exit status 1") {
+		t.Errorf("expected contextual error from PruneAll, got: %v", err)
+	}
+}

@@ -37,7 +37,7 @@ func executePruneResource(cfg pruneResourceConfig) (string, error) {
 			if doErr == nil {
 				defer resp.Body.Close()
 				if resp.StatusCode == http.StatusOK {
-					if count, reclaimed, ok := cfg.parseSocketRes(resp.Body); ok {
+					if count, reclaimed, ok := cfg.parseSocketRes(io.LimitReader(resp.Body, docker.MaxAPIResponseBytes)); ok {
 						return fmt.Sprintf("Deleted %s: %d, reclaimed: %s", cfg.label, count, docker.FormatBytes(reclaimed)), nil
 					}
 				}
@@ -50,7 +50,7 @@ func executePruneResource(cfg pruneResourceConfig) (string, error) {
 	defer cancel()
 	out, err := docker.DockerCLIRunner(ctx, cfg.cliResource, "prune", "-f")
 	if err != nil {
-		return "", fmt.Errorf("%s", strings.TrimSpace(string(out)))
+		return "", docker.FormatCLIError("prune "+cfg.label, "", out, err)
 	}
 	return formatPruneCLIOutput(string(out), cfg.label), nil
 }
@@ -134,7 +134,7 @@ func pruneBuildCacheSocket(sockPath string) string {
 		CachesDeleted  []string `json:"CachesDeleted"`
 		SpaceReclaimed int64    `json:"SpaceReclaimed"`
 	}
-	if json.NewDecoder(resp.Body).Decode(&res) == nil && len(res.CachesDeleted) > 0 {
+	if json.NewDecoder(io.LimitReader(resp.Body, docker.MaxAPIResponseBytes)).Decode(&res) == nil && len(res.CachesDeleted) > 0 {
 		return fmt.Sprintf("Build cache: %d entries (%s)", len(res.CachesDeleted), docker.FormatBytes(res.SpaceReclaimed))
 	}
 	return ""
@@ -173,7 +173,7 @@ func PruneAll() (string, error) {
 	defer cancel()
 	out, err := docker.DockerCLIRunner(ctx, "system", "prune", "-f", "--volumes")
 	if err != nil {
-		return "", fmt.Errorf("%s", strings.TrimSpace(string(out)))
+		return "", docker.FormatCLIError("prune system", "", out, err)
 	}
 	return formatPruneCLIOutput(string(out), "resources"), nil
 }

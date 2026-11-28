@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -74,7 +73,7 @@ func getContainerDetailViaSocket(sockPath, containerID string) (types.ContainerD
 		return detail, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := engine.ReadLimited(resp.Body, engine.MaxAPIResponseBytes)
 	if err != nil {
 		return detail, err
 	}
@@ -141,7 +140,7 @@ func getContainerDetailViaCLI(containerID string) (types.ContainerDetail, error)
 	defer cancel()
 	out, err := engine.DockerCLIRunner(ctx, "inspect", containerID)
 	if err != nil {
-		return detail, fmt.Errorf("container not found: %s", containerID)
+		return detail, fmt.Errorf("container not found: %s (%w)", containerID, err)
 	}
 
 	var raw []map[string]interface{}

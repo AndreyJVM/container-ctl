@@ -18,11 +18,6 @@ const (
 
 // RenderLogs renders the interactive container/service log viewer modal with search and filter support.
 func RenderLogs(lines []string, scroll int, targetName, targetID string, width int, filterOpts ...string) string {
-	var s strings.Builder
-
-	title := fmt.Sprintf("LOGS: %s (%s)", theme.BoldStyle.Render(targetName), theme.DimStyle.Render(targetID))
-	s.WriteString(theme.TitleStyle.Render(title) + "\n\n")
-
 	filterQuery := ""
 	isInputActive := false
 	if len(filterOpts) > 0 {
@@ -32,7 +27,21 @@ func RenderLogs(lines []string, scroll int, targetName, targetID string, width i
 		isInputActive = true
 	}
 
-	matcher, re, isRegex := CompileLogMatcher(filterQuery)
+	return RenderLogsWithMatcher(lines, scroll, targetName, targetID, width, NewLogMatcher(filterQuery), isInputActive)
+}
+
+// RenderLogsWithMatcher renders the log viewer modal using a precompiled LogMatcher.
+func RenderLogsWithMatcher(lines []string, scroll int, targetName, targetID string, width int, lm LogMatcher, isInputActive bool) string {
+	var s strings.Builder
+
+	title := fmt.Sprintf("LOGS: %s (%s)", theme.BoldStyle.Render(targetName), theme.DimStyle.Render(targetID))
+	s.WriteString(theme.TitleStyle.Render(title) + "\n\n")
+
+	filterQuery := strings.TrimSpace(lm.Query)
+	if lm.Match == nil {
+		lm = NewLogMatcher(filterQuery)
+	}
+	matcher, re, isRegex := lm.Match, lm.Regex, lm.IsRegex
 
 	var displayLines []string
 	if filterQuery != "" {
@@ -82,7 +91,7 @@ func RenderLogs(lines []string, scroll int, targetName, targetID string, width i
 	maxLineWidth := max(MinLogLineWidth, width-LogModalBorderMargin)
 
 	for i := start; i < end; i++ {
-		line := displayLines[i]
+		line := components.MaskSensitiveText(displayLines[i])
 		gutter := getLogGutterStyle(line).Render("│")
 		truncated := components.Truncate(line, maxLineWidth)
 		highlighted := HighlightLogLine(truncated, re, filterQuery)
@@ -129,10 +138,21 @@ func getLogGutterStyle(line string) lipgloss.Style {
 
 // CountMatchingLogs returns the number of log lines that match the search query (supporting regex).
 func CountMatchingLogs(lines []string, query string) int {
-	if query == "" {
+	if strings.TrimSpace(query) == "" {
 		return len(lines)
 	}
-	matcher, _, _ := CompileLogMatcher(query)
+	return CountMatchingLogsWithMatcher(lines, NewLogMatcher(query))
+}
+
+// CountMatchingLogsWithMatcher returns the number of log lines matching a precompiled LogMatcher.
+func CountMatchingLogsWithMatcher(lines []string, lm LogMatcher) int {
+	if strings.TrimSpace(lm.Query) == "" {
+		return len(lines)
+	}
+	matcher := lm.Match
+	if matcher == nil {
+		matcher = NewLogMatcher(lm.Query).Match
+	}
 	cnt := 0
 	for _, l := range lines {
 		if matcher(l) {

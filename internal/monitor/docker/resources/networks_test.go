@@ -70,20 +70,61 @@ func TestGetDockerNetworksCLIFallback(t *testing.T) {
 	}()
 
 	engine.DockerSocketFinder = func() string { return "" }
-	engine.DockerCLIRunner = func(_ context.Context, args ...string) ([]byte, error) {
-		if len(args) > 0 && args[0] == "network" {
-			return []byte("network1234567890|frontend|bridge|local|false|com.docker.compose.project=shop\n"), nil
-		}
-		return nil, errors.New("unexpected command")
-	}
 
-	networks, err := GetDockerNetworks()
-	if err != nil {
-		t.Fatalf("GetDockerNetworks() returned an error: %v", err)
-	}
-	if len(networks) != 1 || networks[0].ComposeProject != "shop" {
-		t.Fatalf("unexpected CLI network data: %#v", networks)
-	}
+	t.Run("valid json lines", func(t *testing.T) {
+		var gotArgs []string
+		engine.DockerCLIRunner = func(_ context.Context, args ...string) ([]byte, error) {
+			gotArgs = args
+			if len(args) > 0 && args[0] == "network" {
+				return []byte(`{"ID":"network1234567890","Name":"frontend|edge","Driver":"bridge","Scope":"local","Internal":"true","Labels":"com.docker.compose.project=shop,env=prod"}` + "\n"), nil
+			}
+			return nil, errors.New("unexpected command")
+		}
+
+		networks, err := GetDockerNetworks()
+		if err != nil {
+			t.Fatalf("GetDockerNetworks() returned an error: %v", err)
+		}
+		if len(gotArgs) < 2 || gotArgs[len(gotArgs)-2] != "--format" || gotArgs[len(gotArgs)-1] != "{{json .}}" {
+			t.Fatalf("expected --format {{json .}}, got args: %v", gotArgs)
+		}
+		if len(networks) != 1 || networks[0].Name != "frontend|edge" || !networks[0].Internal || networks[0].ComposeProject != "shop" {
+			t.Fatalf("unexpected CLI network data: %#v", networks)
+		}
+	})
+
+	t.Run("empty output returns empty slice", func(t *testing.T) {
+		engine.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+			return []byte("\n  \n"), nil
+		}
+		networks, err := GetDockerNetworks()
+		if err != nil {
+			t.Fatalf("expected nil error on empty output, got: %v", err)
+		}
+		if len(networks) != 0 {
+			t.Errorf("expected 0 networks, got %d", len(networks))
+		}
+	})
+
+	t.Run("malformed json returns error", func(t *testing.T) {
+		engine.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+			return []byte("not-json\n"), nil
+		}
+		_, err := GetDockerNetworks()
+		if err == nil || !strings.Contains(err.Error(), "parse Docker networks JSON") {
+			t.Errorf("expected JSON parse error, got: %v", err)
+		}
+	})
+
+	t.Run("cli failure with empty output returns contextual error", func(t *testing.T) {
+		engine.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+			return []byte(" "), errors.New("exit status 1")
+		}
+		_, err := GetDockerNetworks()
+		if err == nil || !strings.Contains(err.Error(), "list Docker networks failed") {
+			t.Errorf("expected contextual error, got: %v", err)
+		}
+	})
 }
 
 func TestGetNetworkInspectJSON_Empty(t *testing.T) {

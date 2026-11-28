@@ -1,11 +1,8 @@
 package resources
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -15,111 +12,91 @@ import (
 	"github.com/AndreyJVM/container-ctl/internal/monitor/docker/types"
 )
 
+type rawSocketVolume struct {
+	Name       string            `json:"Name"`
+	Driver     string            `json:"Driver"`
+	Scope      string            `json:"Scope"`
+	Mountpoint string            `json:"Mountpoint"`
+	CreatedAt  string            `json:"CreatedAt"`
+	Labels     map[string]string `json:"Labels"`
+	Options    map[string]string `json:"Options"`
+	UsageData  *struct {
+		Size     int64 `json:"Size"`
+		RefCount int   `json:"RefCount"`
+	} `json:"UsageData"`
+}
+
+type rawSocketVolumesResponse struct {
+	Volumes []rawSocketVolume `json:"Volumes"`
+}
+
+func decodeSocketVolumes(items []rawSocketVolume) []types.DockerVolume {
+	volumes := make([]types.DockerVolume, 0, len(items))
+	for _, item := range items {
+		size, refCount := int64(-1), -1
+		if item.UsageData != nil {
+			size = item.UsageData.Size
+			refCount = item.UsageData.RefCount
+		}
+		volumes = append(volumes, types.DockerVolume{
+			Name:           item.Name,
+			Driver:         item.Driver,
+			Scope:          item.Scope,
+			Mountpoint:     item.Mountpoint,
+			Size:           size,
+			RefCount:       refCount,
+			ComposeProject: item.Labels[types.ComposeProjectLabel],
+			Created:        item.CreatedAt,
+			Labels:         item.Labels,
+			Options:        item.Options,
+		})
+	}
+	return volumes
+}
+
 // GetDockerVolumes returns Docker volumes without changing daemon state.
 func GetDockerVolumes() ([]types.DockerVolume, error) {
 	if sockPath := engine.DockerSocketFinder(); sockPath != "" {
 		// Prefer /system/df as Docker Engine computes accurate volume size and ref count there
-		var dfRaw struct {
-			Volumes []struct {
-				Name       string            `json:"Name"`
-				Driver     string            `json:"Driver"`
-				Scope      string            `json:"Scope"`
-				Mountpoint string            `json:"Mountpoint"`
-				CreatedAt  string            `json:"CreatedAt"`
-				Labels     map[string]string `json:"Labels"`
-				Options    map[string]string `json:"Options"`
-				UsageData  *struct {
-					Size     int64 `json:"Size"`
-					RefCount int   `json:"RefCount"`
-				} `json:"UsageData"`
-			} `json:"Volumes"`
-		}
+		var dfRaw rawSocketVolumesResponse
 		if err := engine.FetchDockerResourceJSON(sockPath, "/system/df", &dfRaw); err == nil && len(dfRaw.Volumes) > 0 {
-			volumes := make([]types.DockerVolume, 0, len(dfRaw.Volumes))
-			for _, item := range dfRaw.Volumes {
-				size, refCount := int64(-1), -1
-				if item.UsageData != nil {
-					size = item.UsageData.Size
-					refCount = item.UsageData.RefCount
-				}
-				volumes = append(volumes, types.DockerVolume{
-					Name:           item.Name,
-					Driver:         item.Driver,
-					Scope:          item.Scope,
-					Mountpoint:     item.Mountpoint,
-					Size:           size,
-					RefCount:       refCount,
-					ComposeProject: item.Labels[types.ComposeProjectLabel],
-					Created:        item.CreatedAt,
-					Labels:         item.Labels,
-					Options:        item.Options,
-				})
-			}
-			return volumes, nil
+			return decodeSocketVolumes(dfRaw.Volumes), nil
 		}
 
-		var raw struct {
-			Volumes []struct {
-				Name       string            `json:"Name"`
-				Driver     string            `json:"Driver"`
-				Scope      string            `json:"Scope"`
-				Mountpoint string            `json:"Mountpoint"`
-				CreatedAt  string            `json:"CreatedAt"`
-				Labels     map[string]string `json:"Labels"`
-				Options    map[string]string `json:"Options"`
-				UsageData  *struct {
-					Size     int64 `json:"Size"`
-					RefCount int   `json:"RefCount"`
-				} `json:"UsageData"`
-			} `json:"Volumes"`
-		}
+		var raw rawSocketVolumesResponse
 		if err := engine.FetchDockerResourceJSON(sockPath, "/volumes", &raw); err == nil {
-			volumes := make([]types.DockerVolume, 0, len(raw.Volumes))
-			for _, item := range raw.Volumes {
-				size, refCount := int64(-1), -1
-				if item.UsageData != nil {
-					size = item.UsageData.Size
-					refCount = item.UsageData.RefCount
-				}
-				volumes = append(volumes, types.DockerVolume{
-					Name:           item.Name,
-					Driver:         item.Driver,
-					Scope:          item.Scope,
-					Mountpoint:     item.Mountpoint,
-					Size:           size,
-					RefCount:       refCount,
-					ComposeProject: item.Labels[types.ComposeProjectLabel],
-					Created:        item.CreatedAt,
-					Labels:         item.Labels,
-					Options:        item.Options,
-				})
-			}
-			return volumes, nil
+			return decodeSocketVolumes(raw.Volumes), nil
 		}
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), engine.DefaultDockerTimeout)
 	defer cancel()
-	format := "{{.Name}}|{{.Driver}}|{{.Scope}}|{{.Mountpoint}}|{{.Labels}}"
-	out, err := engine.DockerCLIRunner(ctx, "volume", "ls", "--format", format)
+	out, err := engine.DockerCLIRunner(ctx, "volume", "ls", "--format", "{{json .}}")
 	if err != nil {
-		return nil, fmt.Errorf("failed to list Docker volumes: %w", err)
+		return nil, engine.FormatCLIError("list Docker volumes", "", out, err)
 	}
 
-	var volumes []types.DockerVolume
-	for _, line := range NonEmptyLines(string(out)) {
-		parts := strings.SplitN(line, "|", 5)
-		if len(parts) != 5 {
-			continue
-		}
+	rawCLI, err := decodeJSONLines[struct {
+		Name       string     `json:"Name"`
+		Driver     string     `json:"Driver"`
+		Scope      string     `json:"Scope"`
+		Mountpoint string     `json:"Mountpoint"`
+		Labels     flexLabels `json:"Labels"`
+	}](out)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse Docker volumes JSON: %w", err)
+	}
+
+	volumes := make([]types.DockerVolume, 0, len(rawCLI))
+	for _, item := range rawCLI {
 		volumes = append(volumes, types.DockerVolume{
-			Name:           parts[0],
-			Driver:         parts[1],
-			Scope:          parts[2],
-			Mountpoint:     parts[3],
+			Name:           item.Name,
+			Driver:         item.Driver,
+			Scope:          item.Scope,
+			Mountpoint:     item.Mountpoint,
 			Size:           -1,
 			RefCount:       -1,
-			ComposeProject: LabelValue(parts[4], types.ComposeProjectLabel),
+			ComposeProject: item.Labels.Get(types.ComposeProjectLabel),
 		})
 	}
 	return volumes, nil
@@ -132,41 +109,48 @@ func GetVolumeInspectJSON(name string) (string, error) {
 		return "", fmt.Errorf("volume name cannot be empty")
 	}
 
+	if sockPath := engine.DockerSocketFinder(); sockPath != "" {
+		if formatted, ok := inspectVolumeViaSocket(sockPath, name); ok {
+			return formatted, nil
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), engine.DefaultDockerTimeout)
+	defer cancel()
+	out, err := engine.DockerCLIRunner(ctx, "volume", "inspect", name)
+	if err == nil && len(out) > 0 {
+		return formatIndentedJSON(out), nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("volume not found: %s (%w)", name, err)
+	}
+	return "", fmt.Errorf("volume not found: %s", name)
+}
+
+func inspectVolumeViaSocket(sockPath, name string) (string, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), engine.DefaultDockerTimeout)
 	defer cancel()
 
-	if sockPath := engine.DockerSocketFinder(); sockPath != "" {
-		client := engine.SocketClientFactory(sockPath)
-		endpoint := fmt.Sprintf("http://localhost/volumes/%s", url.PathEscape(name))
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-		if err == nil {
-			resp, err := client.Do(req)
-			if err == nil {
-				defer resp.Body.Close()
-				if resp.StatusCode == http.StatusOK {
-					body, err := io.ReadAll(resp.Body)
-					if err == nil && len(body) > 0 {
-						var pretty bytes.Buffer
-						if err := json.Indent(&pretty, body, "", "  "); err == nil {
-							return pretty.String(), nil
-						}
-						return string(body), nil
-					}
-				}
-			}
-		}
+	client := engine.SocketClientFactory(sockPath)
+	endpoint := fmt.Sprintf("http://localhost/volumes/%s", url.PathEscape(name))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", false
 	}
-
-	out, err := engine.DockerCLIRunner(ctx, "volume", "inspect", name)
-	if err == nil && len(out) > 0 {
-		var pretty bytes.Buffer
-		if err := json.Indent(&pretty, out, "", "  "); err == nil {
-			return pretty.String(), nil
-		}
-		return string(out), nil
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", false
 	}
+	defer resp.Body.Close()
 
-	return "", fmt.Errorf("volume not found: %s", name)
+	if resp.StatusCode != http.StatusOK {
+		return "", false
+	}
+	body, err := engine.ReadLimited(resp.Body, engine.MaxAPIResponseBytes)
+	if err != nil || len(body) == 0 {
+		return "", false
+	}
+	return formatIndentedJSON(body), true
 }
 
 // RemoveDockerVolume removes a Docker volume by name.
@@ -176,26 +160,14 @@ func RemoveDockerVolume(name string, force bool) error {
 		return fmt.Errorf("volume name cannot be empty")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), engine.DefaultDockerTimeout)
-	defer cancel()
-
 	if sockPath := engine.DockerSocketFinder(); sockPath != "" {
-		client := engine.SocketClientFactory(sockPath)
-		endpoint := fmt.Sprintf("http://localhost/volumes/%s?force=%t", url.PathEscape(name), force)
-		req, err := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint, nil)
-		if err == nil {
-			resp, err := client.Do(req)
-			if err == nil {
-				defer resp.Body.Close()
-				if resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusOK {
-					return nil
-				}
-				body, _ := io.ReadAll(resp.Body)
-				return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))
-			}
+		if handled, err := removeDockerVolumeViaSocket(sockPath, name, force); handled {
+			return err
 		}
 	}
 
+	ctx, cancel := context.WithTimeout(context.Background(), engine.DefaultDockerTimeout)
+	defer cancel()
 	args := []string{"volume", "rm"}
 	if force {
 		args = append(args, "-f")
@@ -204,9 +176,31 @@ func RemoveDockerVolume(name string, force bool) error {
 
 	out, err := engine.DockerCLIRunner(ctx, args...)
 	if err != nil {
-		return fmt.Errorf("%s", strings.TrimSpace(string(out)))
+		return engine.FormatCLIError("remove volume", name, out, err)
 	}
 	return nil
+}
+
+func removeDockerVolumeViaSocket(sockPath, name string, force bool) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), engine.DefaultDockerTimeout)
+	defer cancel()
+
+	client := engine.SocketClientFactory(sockPath)
+	endpoint := fmt.Sprintf("http://localhost/volumes/%s?force=%t", url.PathEscape(name), force)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint, nil)
+	if err != nil {
+		return false, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusOK {
+		return true, nil
+	}
+	return true, engine.ReadHTTPError(resp)
 }
 
 // MatchContainersForVolume finds container names that reference the given volume name in their mounts.

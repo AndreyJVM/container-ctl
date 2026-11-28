@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -90,7 +91,7 @@ func FetchContainerStats(client *http.Client, containerID string) types.Containe
 	}
 
 	var s types.ContainerStatsRaw
-	if err := json.NewDecoder(resp.Body).Decode(&s); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, engine.MaxAPIResponseBytes)).Decode(&s); err != nil {
 		return types.ContainerStats{}
 	}
 
@@ -130,7 +131,7 @@ func FetchContainerInspect(client *http.Client, containerID string) (restartPoli
 		} `json:"State"`
 	}
 
-	if json.NewDecoder(resp.Body).Decode(&data) == nil {
+	if json.NewDecoder(io.LimitReader(resp.Body, engine.MaxAPIResponseBytes)).Decode(&data) == nil {
 		started := data.State.StartedAt
 		if t, err := time.Parse(time.RFC3339Nano, started); err == nil && !t.IsZero() {
 			started = t.Local().Format("2006-01-02 15:04:05")

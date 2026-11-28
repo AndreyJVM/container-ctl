@@ -19,6 +19,13 @@ const (
 	SocketDialTimeout    = 500 * time.Millisecond
 	SocketClientTimeout  = 5 * time.Second
 	DefaultDockerTimeout = 5 * time.Second
+
+	// MaxAPIResponseBytes caps JSON API response reads from the daemon socket (16 MiB).
+	MaxAPIResponseBytes int64 = 16 * 1024 * 1024
+	// MaxErrorBodyBytes caps HTTP error response body reads for diagnostics (64 KiB).
+	MaxErrorBodyBytes int64 = 64 * 1024
+	// MaxLogReadBytes caps log stream reads from the daemon socket (4 MiB).
+	MaxLogReadBytes int64 = 4 * 1024 * 1024
 )
 
 var (
@@ -176,46 +183,42 @@ func GetCandidateSockets() []string {
 	return deduplicatePaths(candidates)
 }
 
+func resolveLocalUnixSocket(raw string) string {
+	if strings.ContainsAny(raw, "\r\n\x00") {
+		return ""
+	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if strings.Contains(trimmed, "://") {
+		if !strings.HasPrefix(trimmed, "unix://") {
+			return ""
+		}
+		trimmed = strings.TrimPrefix(trimmed, "unix://")
+	} else {
+		trimmed = strings.TrimPrefix(trimmed, "unix:")
+	}
+	cleaned := filepath.Clean(trimmed)
+	if !filepath.IsAbs(cleaned) {
+		return ""
+	}
+	if info, err := os.Stat(cleaned); err == nil && !info.IsDir() { // #nosec G703 - validated absolute local socket path
+		return cleaned
+	}
+	return ""
+}
+
 // FindDockerSocket finds an available Docker or Podman Unix socket.
 func FindDockerSocket() string {
 	// Explicit overrides:
-	if customSocketPath != "" {
-		p := filepath.Clean(strings.TrimPrefix(customSocketPath, "unix://"))
-		if _, err := os.Stat(p); err == nil {
+	if p := resolveLocalUnixSocket(customSocketPath); p != "" {
+		return p
+	}
+
+	for _, envVar := range []string{"DOCKER_HOST", "CONTAINER_HOST", "PODMAN_SOCKET"} {
+		if p := resolveLocalUnixSocket(os.Getenv(envVar)); p != "" {
 			return p
-		}
-	}
-
-	if dockerHost := os.Getenv("DOCKER_HOST"); dockerHost != "" {
-		p := strings.TrimPrefix(dockerHost, "unix://")
-		p = strings.TrimPrefix(p, "unix:")
-		cleaned := filepath.Clean(p)
-		if filepath.IsAbs(cleaned) {
-			if _, err := os.Stat(cleaned); err == nil { // #nosec G703
-				return cleaned
-			}
-		}
-	}
-
-	if containerHost := os.Getenv("CONTAINER_HOST"); containerHost != "" {
-		p := strings.TrimPrefix(containerHost, "unix://")
-		p = strings.TrimPrefix(p, "unix:")
-		cleaned := filepath.Clean(p)
-		if filepath.IsAbs(cleaned) {
-			if _, err := os.Stat(cleaned); err == nil { // #nosec G703
-				return cleaned
-			}
-		}
-	}
-
-	if podmanSocket := os.Getenv("PODMAN_SOCKET"); podmanSocket != "" {
-		p := strings.TrimPrefix(podmanSocket, "unix://")
-		p = strings.TrimPrefix(p, "unix:")
-		cleaned := filepath.Clean(p)
-		if filepath.IsAbs(cleaned) {
-			if _, err := os.Stat(cleaned); err == nil { // #nosec G703
-				return cleaned
-			}
 		}
 	}
 
@@ -310,6 +313,63 @@ func SetDockerCLIAvailableCheckerForTesting(checker func() bool) func() {
 	}
 }
 
+// ReadLimited reads from r up to limit bytes and returns an error if the stream exceeds limit.
+func ReadLimited(r io.Reader, limit int64) ([]byte, error) {
+	if r == nil {
+		return nil, fmt.Errorf("reader is nil")
+	}
+	if limit <= 0 {
+		return io.ReadAll(r)
+	}
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("response body exceeds %d byte limit", limit)
+	}
+	return data, nil
+}
+
+// ReadHTTPError formats an HTTP error response with a bounded, trimmed body.
+func ReadHTTPError(resp *http.Response) error {
+	if resp == nil {
+		return fmt.Errorf("HTTP request failed: empty response")
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, MaxErrorBodyBytes))
+	msg := strings.TrimSpace(string(body))
+	if msg != "" {
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, msg)
+	}
+	if statusText := http.StatusText(resp.StatusCode); statusText != "" {
+		return fmt.Errorf("HTTP %d (%s)", resp.StatusCode, statusText)
+	}
+	return fmt.Errorf("HTTP %d", resp.StatusCode)
+}
+
+// FormatCLIError formats a CLI command failure with operation, target, underlying error, and trimmed output.
+func FormatCLIError(op, target string, out []byte, err error) error {
+	msg := strings.TrimSpace(string(out))
+	switch {
+	case msg != "" && target != "" && err != nil:
+		return fmt.Errorf("%s %s failed (%w): %s", op, target, err, msg)
+	case msg != "" && target != "":
+		return fmt.Errorf("%s %s failed: %s", op, target, msg)
+	case msg != "" && err != nil:
+		return fmt.Errorf("%s failed (%w): %s", op, err, msg)
+	case msg != "":
+		return fmt.Errorf("%s failed: %s", op, msg)
+	case target != "" && err != nil:
+		return fmt.Errorf("%s %s failed: %w", op, target, err)
+	case err != nil:
+		return fmt.Errorf("%s failed: %w", op, err)
+	case target != "":
+		return fmt.Errorf("%s %s failed: unknown error", op, target)
+	default:
+		return fmt.Errorf("%s failed: unknown error", op)
+	}
+}
+
 // FetchDockerResourceJSON performs an HTTP GET over the Docker socket and deserializes the JSON response.
 func FetchDockerResourceJSON(sockPath, path string, target interface{}) error {
 	client := SocketClientFactory(sockPath)
@@ -328,7 +388,7 @@ func FetchDockerResourceJSON(sockPath, path string, target interface{}) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("Docker API %s returned status %d", path, resp.StatusCode)
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := ReadLimited(resp.Body, MaxAPIResponseBytes)
 	if err != nil {
 		return err
 	}

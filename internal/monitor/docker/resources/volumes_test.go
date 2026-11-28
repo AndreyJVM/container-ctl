@@ -68,20 +68,61 @@ func TestGetDockerVolumesCLIFallback(t *testing.T) {
 	}()
 
 	engine.DockerSocketFinder = func() string { return "" }
-	engine.DockerCLIRunner = func(_ context.Context, args ...string) ([]byte, error) {
-		if len(args) > 0 && args[0] == "volume" {
-			return []byte("shop_data|local|local|/data|com.docker.compose.project=shop\n"), nil
-		}
-		return nil, errors.New("unexpected command")
-	}
 
-	volumes, err := GetDockerVolumes()
-	if err != nil {
-		t.Fatalf("GetDockerVolumes() returned an error: %v", err)
-	}
-	if len(volumes) != 1 || volumes[0].ComposeProject != "shop" || volumes[0].Size != -1 {
-		t.Fatalf("unexpected CLI volume data: %#v", volumes)
-	}
+	t.Run("valid json lines", func(t *testing.T) {
+		var gotArgs []string
+		engine.DockerCLIRunner = func(_ context.Context, args ...string) ([]byte, error) {
+			gotArgs = args
+			if len(args) > 0 && args[0] == "volume" {
+				return []byte(`{"Name":"shop_data","Driver":"local","Scope":"local","Mountpoint":"/data|sub","Labels":"com.docker.compose.project=shop"}` + "\n"), nil
+			}
+			return nil, errors.New("unexpected command")
+		}
+
+		volumes, err := GetDockerVolumes()
+		if err != nil {
+			t.Fatalf("GetDockerVolumes() returned an error: %v", err)
+		}
+		if len(gotArgs) < 2 || gotArgs[len(gotArgs)-2] != "--format" || gotArgs[len(gotArgs)-1] != "{{json .}}" {
+			t.Fatalf("expected --format {{json .}}, got args: %v", gotArgs)
+		}
+		if len(volumes) != 1 || volumes[0].Mountpoint != "/data|sub" || volumes[0].ComposeProject != "shop" || volumes[0].Size != -1 {
+			t.Fatalf("unexpected CLI volume data: %#v", volumes)
+		}
+	})
+
+	t.Run("empty output returns empty slice", func(t *testing.T) {
+		engine.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+			return []byte("  \n"), nil
+		}
+		volumes, err := GetDockerVolumes()
+		if err != nil {
+			t.Fatalf("expected nil error on empty output, got: %v", err)
+		}
+		if len(volumes) != 0 {
+			t.Errorf("expected 0 volumes, got %d", len(volumes))
+		}
+	})
+
+	t.Run("malformed json returns error", func(t *testing.T) {
+		engine.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+			return []byte(`{"Name":"broken"`), nil
+		}
+		_, err := GetDockerVolumes()
+		if err == nil || !strings.Contains(err.Error(), "parse Docker volumes JSON") {
+			t.Errorf("expected JSON parse error, got: %v", err)
+		}
+	})
+
+	t.Run("cli failure with empty output returns contextual error", func(t *testing.T) {
+		engine.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+			return []byte(""), errors.New("exit status 1")
+		}
+		_, err := GetDockerVolumes()
+		if err == nil || !strings.Contains(err.Error(), "list Docker volumes failed") {
+			t.Errorf("expected contextual error, got: %v", err)
+		}
+	})
 }
 
 func TestGetVolumeInspectJSON_Empty(t *testing.T) {

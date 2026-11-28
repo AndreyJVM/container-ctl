@@ -47,7 +47,7 @@ func GetSwarmServiceLogs(serviceID string, tailLines int) (string, error) {
 	defer cancel()
 	out, err := docker.DockerCLIRunner(ctx, "service", "logs", "--tail", strconv.Itoa(tailLines), cleanID)
 	if err != nil {
-		return "", fmt.Errorf("%s", strings.TrimSpace(string(out)))
+		return "", docker.FormatCLIError("get swarm service logs", cleanID, out, err)
 	}
 	return string(out), nil
 }

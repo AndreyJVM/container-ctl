@@ -62,154 +62,72 @@ func isModalConfirmKey(key string) bool {
 	}
 }
 
-func (m Model) handleComposeDownModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) handleConfirmRemoveModal(msg tea.KeyMsg, onConfirm func(*Model) (string, tea.Cmd)) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	if isModalCancelKey(key) {
 		m.closeModal()
-		m.composeDownTarget = ""
 		return m, nil
 	}
 	if isModalConfirmKey(key) {
-		target := m.composeDownTarget
+		toast, cmd := onConfirm(&m)
 		m.closeModal()
-		m.composeDownTarget = ""
-		m.showToast(fmt.Sprintf("Downing Compose project %s (down)...", target))
-		return m, downComposeCmd(target, m.dockerInfo.Containers)
+		m.showToast(toast)
+		return m, cmd
 	}
 	return m, nil
+}
+
+func (m Model) handleComposeDownModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	return m.handleConfirmRemoveModal(msg, func(mod *Model) (string, tea.Cmd) {
+		target := mod.composeDownTarget
+		return fmt.Sprintf("Downing Compose project %s (down)...", target), downComposeCmd(target, mod.dockerInfo.Containers)
+	})
 }
 
 func (m Model) handleRemoveContainerModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	key := msg.String()
-	if isModalCancelKey(key) {
-		m.closeModal()
-		m.removeContainerTargetID = ""
-		m.removeContainerTargetName = ""
-		m.removeContainerBatch = nil
-		return m, nil
-	}
-	if isModalConfirmKey(key) {
-		if len(m.removeContainerBatch) > 0 {
-			batch := m.removeContainerBatch
-			m.closeModal()
-			m.removeContainerTargetID = ""
-			m.removeContainerTargetName = ""
-			m.removeContainerBatch = nil
-			m.clearSelectedContainers()
-			m.showToast(fmt.Sprintf("Removing %d selected container(s)...", len(batch)))
-			return m, batchRemoveContainersCmd(batch)
+	return m.handleConfirmRemoveModal(msg, func(mod *Model) (string, tea.Cmd) {
+		if len(mod.removeContainerBatch) > 0 {
+			batch := mod.removeContainerBatch
+			mod.clearSelectedContainers()
+			return fmt.Sprintf("Removing %d selected container(s)...", len(batch)), batchRemoveContainersCmd(batch)
 		}
-		targetID := m.removeContainerTargetID
-		targetName := m.removeContainerTargetName
-		m.closeModal()
-		m.removeContainerTargetID = ""
-		m.removeContainerTargetName = ""
-		m.showToast(fmt.Sprintf("Removing container %s...", targetName))
-		return m, removeContainerCmd(targetID, targetName)
-	}
-	return m, nil
+		return fmt.Sprintf("Removing container %s...", mod.removeContainerTargetName), removeContainerCmd(mod.removeContainerTargetID, mod.removeContainerTargetName)
+	})
 }
 
 func (m Model) handleRemoveImageModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	key := msg.String()
-	if isModalCancelKey(key) {
-		m.closeModal()
-		m.removeImageTargetID = ""
-		m.removeImageTargetName = ""
-		m.removeImageTargetInUse = false
-		m.removeImageBatch = nil
-		return m, nil
-	}
-	if isModalConfirmKey(key) {
-		if len(m.removeImageBatch) > 0 {
-			batch := m.removeImageBatch
-			inUse := m.removeImageTargetInUse
-			m.closeModal()
-			m.removeImageTargetID = ""
-			m.removeImageTargetName = ""
-			m.removeImageTargetInUse = false
-			m.removeImageBatch = nil
-			m.clearSelectedImages()
-			m.showToast(fmt.Sprintf("Removing %d selected image(s)...", len(batch)))
-			return m, batchRemoveImagesCmd(batch, inUse)
+	return m.handleConfirmRemoveModal(msg, func(mod *Model) (string, tea.Cmd) {
+		inUse := mod.removeImageTargetInUse
+		if len(mod.removeImageBatch) > 0 {
+			batch := mod.removeImageBatch
+			mod.clearSelectedImages()
+			return fmt.Sprintf("Removing %d selected image(s)...", len(batch)), batchRemoveImagesCmd(batch, inUse)
 		}
-		targetID := m.removeImageTargetID
-		targetName := m.removeImageTargetName
-		inUse := m.removeImageTargetInUse
-		m.closeModal()
-		m.removeImageTargetID = ""
-		m.removeImageTargetName = ""
-		m.removeImageTargetInUse = false
-		m.showToast(fmt.Sprintf("Removing image %s...", targetName))
-		return m, removeImageCmd(targetID, targetName, inUse)
-	}
-	return m, nil
+		return fmt.Sprintf("Removing image %s...", mod.removeImageTargetName), removeImageCmd(mod.removeImageTargetID, mod.removeImageTargetName, inUse)
+	})
 }
 
 func (m Model) handleRemoveNetworkModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	key := msg.String()
-	if isModalCancelKey(key) {
-		m.closeModal()
-		m.removeNetworkTargetID = ""
-		m.removeNetworkTargetName = ""
-		m.removeNetworkContainersCount = 0
-		m.removeNetworkBatch = nil
-		return m, nil
-	}
-	if isModalConfirmKey(key) {
-		if len(m.removeNetworkBatch) > 0 {
-			batch := m.removeNetworkBatch
-			m.closeModal()
-			m.removeNetworkTargetID = ""
-			m.removeNetworkTargetName = ""
-			m.removeNetworkContainersCount = 0
-			m.removeNetworkBatch = nil
-			m.clearSelectedNetworks()
-			m.showToast(fmt.Sprintf("Removing %d selected network(s)...", len(batch)))
-			return m, batchRemoveNetworksCmd(batch)
+	return m.handleConfirmRemoveModal(msg, func(mod *Model) (string, tea.Cmd) {
+		if len(mod.removeNetworkBatch) > 0 {
+			batch := mod.removeNetworkBatch
+			mod.clearSelectedNetworks()
+			return fmt.Sprintf("Removing %d selected network(s)...", len(batch)), batchRemoveNetworksCmd(batch)
 		}
-		targetID := m.removeNetworkTargetID
-		targetName := m.removeNetworkTargetName
-		m.closeModal()
-		m.removeNetworkTargetID = ""
-		m.removeNetworkTargetName = ""
-		m.removeNetworkContainersCount = 0
-		m.showToast(fmt.Sprintf("Removing network %s...", targetName))
-		return m, removeNetworkCmd(targetID, targetName)
-	}
-	return m, nil
+		return fmt.Sprintf("Removing network %s...", mod.removeNetworkTargetName), removeNetworkCmd(mod.removeNetworkTargetID, mod.removeNetworkTargetName)
+	})
 }
 
 func (m Model) handleRemoveVolumeModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	key := msg.String()
-	if isModalCancelKey(key) {
-		m.closeModal()
-		m.removeVolumeTargetName = ""
-		m.removeVolumeTargetInUse = false
-		m.removeVolumeBatch = nil
-		return m, nil
-	}
-	if isModalConfirmKey(key) {
-		if len(m.removeVolumeBatch) > 0 {
-			batch := m.removeVolumeBatch
-			inUse := m.removeVolumeTargetInUse
-			m.closeModal()
-			m.removeVolumeTargetName = ""
-			m.removeVolumeTargetInUse = false
-			m.removeVolumeBatch = nil
-			m.clearSelectedVolumes()
-			m.showToast(fmt.Sprintf("Removing %d selected volume(s)...", len(batch)))
-			return m, batchRemoveVolumesCmd(batch, inUse)
+	return m.handleConfirmRemoveModal(msg, func(mod *Model) (string, tea.Cmd) {
+		inUse := mod.removeVolumeTargetInUse
+		if len(mod.removeVolumeBatch) > 0 {
+			batch := mod.removeVolumeBatch
+			mod.clearSelectedVolumes()
+			return fmt.Sprintf("Removing %d selected volume(s)...", len(batch)), batchRemoveVolumesCmd(batch, inUse)
 		}
-		targetName := m.removeVolumeTargetName
-		inUse := m.removeVolumeTargetInUse
-		m.closeModal()
-		m.removeVolumeTargetName = ""
-		m.removeVolumeTargetInUse = false
-		m.showToast(fmt.Sprintf("Removing volume %s...", targetName))
-		return m, removeVolumeCmd(targetName, inUse)
-	}
-	return m, nil
+		return fmt.Sprintf("Removing volume %s...", mod.removeVolumeTargetName), removeVolumeCmd(mod.removeVolumeTargetName, inUse)
+	})
 }
 
 // -----------------------------------------------------------------------------
@@ -375,12 +293,25 @@ func (m Model) handleSwarmScaleModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // Viewer Modals Handlers (Logs, Inspect, Prune, Help)
 // -----------------------------------------------------------------------------
 
+func (m *Model) setLogsFilterQuery(q string) {
+	m.logsFilterQuery = q
+	m.logsMatcher = modals.NewLogMatcher(q)
+}
+
+func (m Model) getLogsMatcher() modals.LogMatcher {
+	q := strings.TrimSpace(m.logsFilterQuery)
+	if m.logsMatcher.Match != nil && m.logsMatcher.Query == q {
+		return m.logsMatcher
+	}
+	return modals.NewLogMatcher(q)
+}
+
 func (m Model) handleLogsModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.logsFiltering {
 		switch msg.Type {
 		case tea.KeyEsc, tea.KeyEnter:
 			if msg.Type == tea.KeyEsc {
-				m.logsFilterQuery = ""
+				m.setLogsFilterQuery("")
 			}
 			m.logsFiltering = false
 			m.logsScroll = 0
@@ -388,12 +319,12 @@ func (m Model) handleLogsModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case tea.KeyBackspace:
 			if len(m.logsFilterQuery) > 0 {
 				runes := []rune(m.logsFilterQuery)
-				m.logsFilterQuery = string(runes[:len(runes)-1])
+				m.setLogsFilterQuery(string(runes[:len(runes)-1]))
 				m.logsScroll = 0
 			}
 			return m, nil
 		case tea.KeyRunes, tea.KeySpace:
-			m.logsFilterQuery += msg.String()
+			m.setLogsFilterQuery(m.logsFilterQuery + msg.String())
 			m.logsScroll = 0
 			return m, nil
 		}
@@ -407,7 +338,7 @@ func (m Model) handleLogsModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case "esc":
 		if m.logsFilterQuery != "" {
-			m.logsFilterQuery = ""
+			m.setLogsFilterQuery("")
 			m.logsScroll = 0
 			return m, nil
 		}
@@ -455,11 +386,11 @@ func (m Model) handleLogsModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		linesToCopy := m.logsLines
-		if m.logsFilterQuery != "" {
-			matcher, _, _ := modals.CompileLogMatcher(m.logsFilterQuery)
+		if strings.TrimSpace(m.logsFilterQuery) != "" {
+			lm := m.getLogsMatcher()
 			var filtered []string
 			for _, l := range m.logsLines {
-				if matcher(l) {
+				if lm.Match(l) {
 					filtered = append(filtered, l)
 				}
 			}
@@ -543,7 +474,6 @@ func (m Model) handlePruneModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "q":
 		m.closeModal()
-		m.pruneConfirm = 0
 		return m, nil
 
 	case "esc":
@@ -564,7 +494,6 @@ func (m Model) handlePruneModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.pruneConfirm > 0 {
 			opt := m.pruneConfirm
 			m.closeModal()
-			m.pruneConfirm = 0
 			m.showToast("Pruning Docker resources...")
 			return m, pruneCmd(opt)
 		}
@@ -596,5 +525,5 @@ func (m Model) countInspectLines() int {
 }
 
 func (m Model) countFilteredLogs() int {
-	return modals.CountMatchingLogs(m.logsLines, m.logsFilterQuery)
+	return modals.CountMatchingLogsWithMatcher(m.logsLines, m.getLogsMatcher())
 }

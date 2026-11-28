@@ -375,3 +375,57 @@ func TestBuildVolumeInspectLines_Minimal(t *testing.T) {
 		t.Errorf("expected not mounted message in: %s", fullText)
 	}
 }
+
+func TestSecurity_InspectSanitizesCommandMountsAndRawJSON(t *testing.T) {
+	detail := monitor.ContainerDetail{
+		ID:      "sec123",
+		Name:    "secret-worker",
+		Image:   "worker:1",
+		State:   "running",
+		Status:  "Up 1m",
+		Command: "worker --token super_cmd_tok psql postgres://app:pg_pass_99@db:5432/prod",
+		Mounts:  []string{"o=username=user,password=mnt_secret_77 -> /mnt/data (rw)"},
+	}
+	cOut := strings.Join(BuildInspectLines(detail), "\n")
+	for _, leak := range []string{"super_cmd_tok", "pg_pass_99", "mnt_secret_77"} {
+		if strings.Contains(cOut, leak) {
+			t.Errorf("BuildInspectLines leaked %q in:\n%s", leak, cOut)
+		}
+	}
+
+	net := monitor.DockerNetwork{
+		ID:      "n1",
+		Name:    "sec-net",
+		Driver:  "overlay",
+		Scope:   "swarm",
+		Options: map[string]string{"encryption_key": "net_enc_secret", "bridge_name": "br0"},
+		Labels:  map[string]string{"auth_token": "lbl_secret_tok"},
+	}
+	netJSON := `{"Name":"sec-net","Options":{"encryption_key":"net_enc_secret"}}`
+	nOut := strings.Join(BuildNetworkInspectLines(net, netJSON), "\n")
+	for _, leak := range []string{"net_enc_secret", "lbl_secret_tok"} {
+		if strings.Contains(nOut, leak) {
+			t.Errorf("BuildNetworkInspectLines leaked %q in:\n%s", leak, nOut)
+		}
+	}
+	if !strings.Contains(nOut, "br0") {
+		t.Errorf("expected non-sensitive option preserved, got:\n%s", nOut)
+	}
+
+	vol := monitor.DockerVolume{
+		Name:            "sec-vol",
+		Driver:          "local",
+		Scope:           "local",
+		Mountpoint:      "/mnt/sec",
+		ContainerMounts: []string{"worker: o=password=vol_mnt_pw -> /data (rw)"},
+		Options:         map[string]string{"o": "username=admin,password=vol_opt_pw"},
+		Labels:          map[string]string{"secret_id": "vol_lbl_sec"},
+	}
+	volJSON := `{"Name":"sec-vol","Options":{"o":"username=admin,password=vol_json_pw"}}`
+	vOut := strings.Join(BuildVolumeInspectLines(vol, volJSON), "\n")
+	for _, leak := range []string{"vol_mnt_pw", "vol_opt_pw", "vol_lbl_sec", "vol_json_pw"} {
+		if strings.Contains(vOut, leak) {
+			t.Errorf("BuildVolumeInspectLines leaked %q in:\n%s", leak, vOut)
+		}
+	}
+}

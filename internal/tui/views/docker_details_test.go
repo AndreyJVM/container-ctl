@@ -330,3 +330,28 @@ func FuzzFormatPortDisplay(f *testing.F) {
 		_ = FormatPortDisplay(portsStr)
 	})
 }
+
+func TestRenderContainerDetailsCard_SanitizesSecrets(t *testing.T) {
+	c := testutil.AContainer(
+		testutil.WithID("csec123"),
+		testutil.WithName("sec-api"),
+		testutil.WithImage("api:latest"),
+		testutil.WithState("exited", "Exited (1)"),
+	)
+	c.Mounts = []string{"o=username=svc,password=mnt_detail_pw -> /mnt/data (rw)"}
+	c.ErrorSnippet = "failed connecting to postgres://svc:err_detail_pw@db:5432/prod"
+
+	view := RenderDocker(DockerContext{
+		DockerInfo: monitor.DockerSummary{Status: "running", Containers: []monitor.ContainerItem{c}},
+		Containers: []monitor.ContainerItem{c},
+		CursorIdx:  0,
+		Width:      120,
+	})
+
+	if strings.Contains(view, "mnt_detail_pw") || strings.Contains(view, "err_detail_pw") {
+		t.Errorf("RenderDocker leaked credentials in details card:\n%s", view)
+	}
+	if !strings.Contains(view, "password=******") || !strings.Contains(view, "postgres://svc:xxxxx@db:5432/prod") {
+		t.Errorf("expected masked placeholders in details card:\n%s", view)
+	}
+}

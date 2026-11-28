@@ -273,7 +273,7 @@ func renderContainerDetailsCard(ctx *DockerContext, s *strings.Builder) {
 			if idx == 0 {
 				label = "Volumes / Mounts:"
 			}
-			s.WriteString(renderDetailRow(label, theme.YellowStyle.Render("• ")+mnt))
+			s.WriteString(renderDetailRow(label, theme.YellowStyle.Render("• ")+components.MaskSensitiveText(mnt)))
 		}
 	}
 
@@ -286,7 +286,8 @@ func renderContainerDetailsCard(ctx *DockerContext, s *strings.Builder) {
 				label = "Last Error:"
 			}
 			maxLen := max(20, cardWidth-detailColWidth-8)
-			s.WriteString(renderDetailRow(label, theme.RedStyle.Render("✖ ")+theme.RedStyle.Render(components.Truncate(line, maxLen))))
+			sanitized := components.MaskSensitiveText(line)
+			s.WriteString(renderDetailRow(label, theme.RedStyle.Render("✖ ")+theme.RedStyle.Render(components.Truncate(sanitized, maxLen))))
 		}
 	} else {
 		if sel.State == "running" || sel.NetRxBytes > 0 || sel.NetTxBytes > 0 {

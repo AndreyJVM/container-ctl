@@ -141,3 +141,17 @@ func TestRenderLogs_Filter(t *testing.T) {
 		t.Errorf("expected CountMatchingLogs to return all lines on empty query, got %d", cnt)
 	}
 }
+
+func TestRenderLogs_MasksSensitiveTokens(t *testing.T) {
+	lines := []string{
+		"INFO connecting to postgres://svc:secret_log_pw@db:5432/app",
+		"DEBUG Authorization: Bearer jwt_secret_token_99",
+	}
+	out := RenderLogs(lines, 0, "api", "c1", 120)
+	if strings.Contains(out, "secret_log_pw") || strings.Contains(out, "jwt_secret_token_99") {
+		t.Errorf("RenderLogs leaked sensitive credential in output:\n%s", out)
+	}
+	if !strings.Contains(out, "postgres://svc:xxxxx@db:5432/app") || !strings.Contains(out, "Bearer ******") {
+		t.Errorf("expected redacted credential placeholders in output:\n%s", out)
+	}
+}

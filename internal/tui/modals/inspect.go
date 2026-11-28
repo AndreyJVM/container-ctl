@@ -66,13 +66,13 @@ func BuildInspectLines(d monitor.ContainerDetail) []string {
 		theme.DimStyle.Render("IP Address:"), theme.BoldStyle.Render(d.IP),
 		theme.DimStyle.Render("Gateway:"), d.Gateway,
 	))
-	lines = append(lines, fmt.Sprintf("%s %s", theme.DimStyle.Render("Command:"), components.Truncate(d.Command, 60)))
+	lines = append(lines, fmt.Sprintf("%s %s", theme.DimStyle.Render("Command:"), components.Truncate(components.MaskSensitiveText(d.Command), 60)))
 
 	if len(d.Mounts) > 0 {
 		lines = append(lines, "")
 		lines = append(lines, theme.BoldStyle.Render("Mounts:"))
 		for _, mnt := range d.Mounts {
-			lines = append(lines, fmt.Sprintf(" • %s", mnt))
+			lines = append(lines, fmt.Sprintf(" • %s", components.MaskSensitiveText(mnt)))
 		}
 	}
 
@@ -185,7 +185,7 @@ func BuildNetworkInspectLines(net monitor.DockerNetwork, rawJSON string) []strin
 		lines = append(lines, "")
 		lines = append(lines, theme.BoldStyle.Render("Driver Options:"))
 		for k, v := range net.Options {
-			lines = append(lines, fmt.Sprintf("  • %s: %s", theme.DimStyle.Render(k), v))
+			lines = append(lines, fmt.Sprintf("  • %s: %s", theme.DimStyle.Render(k), maskKeyValueDisplay(k, v)))
 		}
 	}
 
@@ -194,7 +194,7 @@ func BuildNetworkInspectLines(net monitor.DockerNetwork, rawJSON string) []strin
 		lines = append(lines, "")
 		lines = append(lines, theme.BoldStyle.Render("Labels:"))
 		for k, v := range net.Labels {
-			lines = append(lines, fmt.Sprintf("  • %s: %s", theme.DimStyle.Render(k), v))
+			lines = append(lines, fmt.Sprintf("  • %s: %s", theme.DimStyle.Render(k), maskKeyValueDisplay(k, v)))
 		}
 	}
 
@@ -202,7 +202,7 @@ func BuildNetworkInspectLines(net monitor.DockerNetwork, rawJSON string) []strin
 	if trimmed := strings.TrimSpace(rawJSON); trimmed != "" {
 		lines = append(lines, "")
 		lines = append(lines, theme.BoldStyle.Render("── RAW DOCKER INSPECT JSON ──"))
-		for _, l := range strings.Split(trimmed, "\n") {
+		for _, l := range strings.Split(components.MaskJSON(trimmed), "\n") {
 			lines = append(lines, l)
 		}
 	}
@@ -259,7 +259,7 @@ func BuildVolumeInspectLines(vol monitor.DockerVolume, rawJSON string) []string 
 	lines = append(lines, theme.BoldStyle.Render("Mounted By Containers:"))
 	if len(vol.ContainerMounts) > 0 {
 		for _, m := range vol.ContainerMounts {
-			lines = append(lines, fmt.Sprintf("  • %s", m))
+			lines = append(lines, fmt.Sprintf("  • %s", components.MaskSensitiveText(m)))
 		}
 	} else if len(vol.Containers) > 0 {
 		for _, c := range vol.Containers {
@@ -276,7 +276,7 @@ func BuildVolumeInspectLines(vol monitor.DockerVolume, rawJSON string) []string 
 		lines = append(lines, "")
 		lines = append(lines, theme.BoldStyle.Render("Driver Options:"))
 		for k, v := range vol.Options {
-			lines = append(lines, fmt.Sprintf("  • %s: %s", theme.DimStyle.Render(k), v))
+			lines = append(lines, fmt.Sprintf("  • %s: %s", theme.DimStyle.Render(k), maskKeyValueDisplay(k, v)))
 		}
 	}
 
@@ -285,7 +285,7 @@ func BuildVolumeInspectLines(vol monitor.DockerVolume, rawJSON string) []string 
 		lines = append(lines, "")
 		lines = append(lines, theme.BoldStyle.Render("Labels:"))
 		for k, v := range vol.Labels {
-			lines = append(lines, fmt.Sprintf("  • %s: %s", theme.DimStyle.Render(k), v))
+			lines = append(lines, fmt.Sprintf("  • %s: %s", theme.DimStyle.Render(k), maskKeyValueDisplay(k, v)))
 		}
 	}
 
@@ -293,7 +293,7 @@ func BuildVolumeInspectLines(vol monitor.DockerVolume, rawJSON string) []string 
 	if trimmed := strings.TrimSpace(rawJSON); trimmed != "" {
 		lines = append(lines, "")
 		lines = append(lines, theme.BoldStyle.Render("── RAW DOCKER INSPECT JSON ──"))
-		for _, l := range strings.Split(trimmed, "\n") {
+		for _, l := range strings.Split(components.MaskJSON(trimmed), "\n") {
 			lines = append(lines, l)
 		}
 	}
@@ -334,6 +334,16 @@ func RenderInspect(d monitor.ContainerDetail, scrollOpts ...int) string {
 	return RenderInspectLines(title, lines, scrollOpts...)
 }
 
+func maskKeyValueDisplay(key, val string) string {
+	if components.IsSensitiveKey(key) {
+		if val == "" {
+			return ""
+		}
+		return "******"
+	}
+	return components.MaskSensitiveText(val)
+}
+
 // MaskEnvVar obscures values of sensitive environment variables containing passwords, secrets, keys, or tokens.
 func MaskEnvVar(entry string) string {
 	idx := strings.IndexByte(entry, '=')
@@ -342,22 +352,7 @@ func MaskEnvVar(entry string) string {
 	}
 	key := entry[:idx]
 	val := entry[idx+1:]
-	upperKey := strings.ToUpper(key)
-	if strings.Contains(upperKey, "PASS") ||
-		strings.Contains(upperKey, "PWD") ||
-		strings.Contains(upperKey, "SECRET") ||
-		strings.Contains(upperKey, "TOKEN") ||
-		strings.Contains(upperKey, "KEY") ||
-		strings.Contains(upperKey, "AUTH") ||
-		strings.Contains(upperKey, "CREDENTIAL") ||
-		strings.Contains(upperKey, "SALT") ||
-		strings.Contains(upperKey, "SIGNATURE") ||
-		strings.Contains(upperKey, "CERT") ||
-		strings.Contains(upperKey, "PRIVATE") ||
-		strings.Contains(upperKey, "WEBHOOK") ||
-		strings.Contains(upperKey, "DSN") ||
-		strings.Contains(upperKey, "BEARER") ||
-		strings.Contains(upperKey, "PIN") {
+	if components.IsSensitiveKey(key) {
 		return key + "=******"
 	}
 
@@ -374,5 +369,5 @@ func MaskEnvVar(entry string) string {
 		return key + "=******"
 	}
 
-	return key + "=" + val
+	return key + "=" + components.MaskSensitiveText(val)
 }
