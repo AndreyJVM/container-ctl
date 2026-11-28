@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -206,14 +207,27 @@ func TestCanConnectToSocket(t *testing.T) {
 		t.Error("expected CanConnectToSocket to return false for nonexistent socket")
 	}
 
-	// Active unix listener should return true
-	tmpDir, err := os.MkdirTemp("", "dockpulse-listen-*")
+	// Active unix listener should return true.
+	// Use /tmp when available on Unix so sockPath stays well under macOS's 104-byte sun_path limit.
+	var tmpDir string
+	var err error
+	if runtime.GOOS != "windows" {
+		if info, statErr := os.Stat("/tmp"); statErr == nil && info.IsDir() {
+			tmpDir, err = os.MkdirTemp("/tmp", "cctl-*")
+		}
+	}
+	if tmpDir == "" || err != nil {
+		tmpDir, err = os.MkdirTemp("", "cctl-*")
+	}
 	if err != nil {
 		t.Fatalf("failed to create temp dir: %v", err)
 	}
 	defer os.RemoveAll(tmpDir)
 
 	sockPath := filepath.Join(tmpDir, "test.sock")
+	if runtime.GOOS != "windows" && len(sockPath) >= 104 {
+		t.Fatalf("unix socket path %q (%d bytes) exceeds Darwin sun_path limit", sockPath, len(sockPath))
+	}
 	ln, err := net.Listen("unix", sockPath)
 	if err != nil {
 		t.Fatalf("failed to listen on unix socket: %v", err)

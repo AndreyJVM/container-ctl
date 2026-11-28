@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -166,6 +167,33 @@ func TestSocketClientPool(t *testing.T) {
 	ResetSocketClientsPool()
 }
 
+// newShortUnixSocketPath creates a temporary Unix socket path well below Darwin's
+// 104-byte sockaddr_un.sun_path limit even when $TMPDIR is long (e.g. macOS /var/folders/...).
+func newShortUnixSocketPath(t *testing.T, name string) string {
+	t.Helper()
+	var dir string
+	var err error
+	if runtime.GOOS != "windows" {
+		if info, statErr := os.Stat("/tmp"); statErr == nil && info.IsDir() {
+			dir, err = os.MkdirTemp("/tmp", "cctl-*")
+		}
+	}
+	if dir == "" || err != nil {
+		dir, err = os.MkdirTemp("", "cctl-*")
+	}
+	if err != nil {
+		t.Fatalf("failed to create temp dir for unix socket: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = os.RemoveAll(dir)
+	})
+	sockPath := filepath.Join(dir, name)
+	if runtime.GOOS != "windows" && len(sockPath) >= 104 {
+		t.Fatalf("unix socket path %q (%d bytes) exceeds Darwin sun_path limit", sockPath, len(sockPath))
+	}
+	return sockPath
+}
+
 func TestCanConnectToSocket(t *testing.T) {
 	if CanConnectToSocket("") {
 		t.Errorf("expected empty path to return false")
@@ -174,8 +202,7 @@ func TestCanConnectToSocket(t *testing.T) {
 		t.Errorf("expected nonexistent socket to return false")
 	}
 
-	tmpDir := t.TempDir()
-	sockPath := tmpDir + "/test.sock"
+	sockPath := newShortUnixSocketPath(t, "test.sock")
 	listener, err := net.Listen("unix", sockPath)
 	if err != nil {
 		t.Fatalf("failed to create unix listener: %v", err)
@@ -263,8 +290,7 @@ func TestFetchDockerResourceJSON(t *testing.T) {
 }
 
 func TestGetSocketHTTPClient_DialContext(t *testing.T) {
-	tmpDir := t.TempDir()
-	sockPath := tmpDir + "/http_test.sock"
+	sockPath := newShortUnixSocketPath(t, "http_test.sock")
 
 	listener, err := net.Listen("unix", sockPath)
 	if err != nil {

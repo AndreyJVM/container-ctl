@@ -304,14 +304,26 @@ func TestSession_LiveProcessExecutionAndTermination(t *testing.T) {
 		}
 		defer session.Close()
 
-		data, readErr := session.Read()
-		if len(data) == 0 {
-			t.Fatalf("expected PTY output, read error: %v", readErr)
+		var got string
+		for i := 0; i < 8; i++ {
+			data, readErr := session.Read()
+			if len(data) > 0 {
+				if err := session.Feed(data); err != nil {
+					t.Fatalf("Feed() error: %v", err)
+				}
+				got = session.Render()
+				if strings.Contains(got, "pty-ready-marker") {
+					break
+				}
+			}
+			if readErr != nil {
+				if i == 0 && len(data) == 0 {
+					t.Fatalf("expected PTY output, read error: %v", readErr)
+				}
+				break
+			}
 		}
-		if err := session.Feed(data); err != nil {
-			t.Fatalf("Feed() error: %v", err)
-		}
-		if got := session.Render(); !strings.Contains(got, "pty-ready-marker") {
+		if !strings.Contains(got, "pty-ready-marker") {
 			t.Fatalf("expected rendered PTY output to contain 'pty-ready-marker', got %q", got)
 		}
 		if err := session.Wait(); err != nil {
