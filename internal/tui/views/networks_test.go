@@ -235,9 +235,8 @@ func TestRenderNetworks_DetailsCardFields(t *testing.T) {
 			"external",
 			"attachable",
 			"ecommerce",
-			"[y] Copy Name",
-			"[C] Prune Unused",
 		)
+		testutil.AssertNotContains(t, view, "Quick Actions:")
 	})
 
 	t.Run("unused network, internal isolated flag and missing optional fields", func(t *testing.T) {
@@ -407,7 +406,6 @@ func TestRenderNetworks_ConnectedContainersAndActions(t *testing.T) {
 		"2 container(s):",
 		"web (172.20.0.2)",
 		"redis (172.20.0.3)",
-		"[x]",
-		"Remove",
 	)
+	testutil.AssertNotContains(t, view, "Quick Actions:")
 }

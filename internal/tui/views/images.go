@@ -233,13 +233,15 @@ func RenderImages(ctx ImagesContext) string {
 		}
 		s.WriteString(renderDetailRow("Containers:", containersStr))
 
-		var actionStr string
+		var statusStr string
 		if img.InUse {
-			actionStr = theme.GreenStyle.Render("● ") + fmt.Sprintf("In Use by %d container(s) — Cannot be removed while containers exist  ", img.Containers) + theme.BoldStyle.Render("[V]") + " Details"
+			statusStr = theme.GreenStyle.Render("● ") + fmt.Sprintf("In Use by %d container(s)", img.Containers)
+		} else if img.Dangling {
+			statusStr = theme.RedStyle.Render("▲ ") + "Dangling (untagged, reclaimable)"
 		} else {
-			actionStr = theme.YellowStyle.Render("○ ") + "Unused (reclaimable) — Press 'x' to delete, 'C' to prune  " + theme.BoldStyle.Render("[V]") + " Details"
+			statusStr = theme.YellowStyle.Render("○ ") + "Unused (reclaimable)"
 		}
-		s.WriteString(renderDetailRow("Status / Action:", actionStr))
+		s.WriteString(renderDetailRow("Status:", statusStr))
 
 		s.WriteString("  " + theme.CyanStyle.Render("└"+strings.Repeat("─", cardWidth-2)+"┘") + "\n")
 	}

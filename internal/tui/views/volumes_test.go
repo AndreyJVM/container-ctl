@@ -230,12 +230,8 @@ func TestRenderVolumes_DetailsCardAndUsageStatuses(t *testing.T) {
 			"● In Use (3 container reference(s))",
 			"/var/lib/docker/volumes/postgres_storage/_data",
 			"database-stack",
-			"[y] Copy Name",
 		)
-		// Prune should NOT be in quick actions when in use
-		if strings.Contains(view, "[C] Prune") {
-			t.Errorf("did not expect '[C] Prune' action for in-use volume, got: %s", view)
-		}
+		testutil.AssertNotContains(t, view, "Quick Actions:")
 	})
 
 	t.Run("unused reclaimable volume includes prune action", func(t *testing.T) {
@@ -255,10 +251,9 @@ func TestRenderVolumes_DetailsCardAndUsageStatuses(t *testing.T) {
 		testutil.AssertContainsAll(t, view,
 			"old_dump_vol",
 			"5.0 MB",
-			"○ Unused (reclaimable) — Press 'C' to prune",
-			"[C] Prune",
-			"[y] Copy Name",
+			"○ Unused (reclaimable)",
 		)
+		testutil.AssertNotContains(t, view, "Quick Actions:")
 	})
 
 	t.Run("unknown usage when refcount is negative and missing optional fields", func(t *testing.T) {
@@ -405,7 +400,7 @@ func TestRenderVolumes_UsedByContainersAndActions(t *testing.T) {
 
 	testutil.AssertContainsAll(t, view,
 		"In Use (2 container reference(s)): web, worker",
-		"[x]",
-		"Remove",
+		"app_data",
 	)
+	testutil.AssertNotContains(t, view, "Quick Actions:")
 }

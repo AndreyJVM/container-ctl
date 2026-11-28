@@ -98,9 +98,5 @@ func RenderExec(ctx ExecModalContext) string {
 		))
 	}
 
-	s.WriteString("\n  " +
-		theme.BoldStyle.Render("[1-7 / Enter]") + " Select Action  |  " +
-		theme.BoldStyle.Render("[Esc / Q]") + " Cancel\n")
-
 	return theme.BoxStyle.Render(s.String())
 }

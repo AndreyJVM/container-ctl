@@ -43,9 +43,9 @@ func TestRenderImagesView(t *testing.T) {
 		t.Errorf("expected In Use and Reclaimable summary in images view, got: %s", view)
 	}
 
-	// Action row in details card
-	if !strings.Contains(view, "Status / Action:") {
-		t.Errorf("expected status/action row in images view, got: %s", view)
+	// Status row in details card
+	if !strings.Contains(view, "Status:") {
+		t.Errorf("expected status row in images view, got: %s", view)
 	}
 
 	// OnlyUnused filter mode
@@ -59,8 +59,8 @@ func TestRenderImagesView(t *testing.T) {
 	if !strings.Contains(unusedOnlyView, "[Filter: Unused Images Only — press 'u' or 'Esc' to show all]") {
 		t.Errorf("expected unused badge in unused only view, got: %s", unusedOnlyView)
 	}
-	if !strings.Contains(unusedOnlyView, "Unused (reclaimable) — Press 'x' to delete, 'C' to prune") {
-		t.Errorf("expected reclaimable action hint for unused image, got: %s", unusedOnlyView)
+	if !strings.Contains(unusedOnlyView, "Unused (reclaimable)") {
+		t.Errorf("expected reclaimable status for unused image, got: %s", unusedOnlyView)
 	}
 
 	// Error view

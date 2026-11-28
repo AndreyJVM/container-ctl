@@ -202,15 +202,6 @@ func RenderNetworks(ctx NetworksContext) string {
 
 		s.WriteString(renderDetailRow("Compose project:", valueOrDash(network.ComposeProject)))
 
-		actions := []string{
-			theme.BoldStyle.Render("[Enter]") + " Inspect",
-			theme.BoldStyle.Render("[x]") + " Remove",
-			theme.BoldStyle.Render("[y]") + " Copy Name",
-			theme.BoldStyle.Render("[C]") + " Prune Unused",
-			theme.BoldStyle.Render("[V]") + " Details",
-		}
-		s.WriteString(renderDetailRow("Quick Actions:", strings.Join(actions, "  ")))
-
 		s.WriteString("  " + theme.CyanStyle.Render("└"+strings.Repeat("─", cardWidth-2)+"┘") + "\n")
 	}
 	return s.String()

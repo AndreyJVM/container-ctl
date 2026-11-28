@@ -175,7 +175,7 @@ func RenderVolumes(ctx VolumesContext) string {
 			}
 			statusDisplay = theme.GreenStyle.Render(msg)
 		} else if volume.RefCount == 0 {
-			statusDisplay = theme.YellowStyle.Render("○ Unused (reclaimable) — Press 'C' to prune or 'x' to remove")
+			statusDisplay = theme.YellowStyle.Render("○ Unused (reclaimable)")
 		} else {
 			statusDisplay = theme.DimStyle.Render("Unknown")
 		}
@@ -183,16 +183,6 @@ func RenderVolumes(ctx VolumesContext) string {
 
 		s.WriteString(renderDetailRow("Mountpoint:", valueOrDash(volume.Mountpoint)))
 		s.WriteString(renderDetailRow("Compose project:", valueOrDash(volume.ComposeProject)))
-
-		var actions []string
-		actions = append(actions, theme.BoldStyle.Render("[Enter]")+" Inspect", theme.BoldStyle.Render("[x]")+" Remove")
-		if volume.RefCount == 0 {
-			actions = append(actions, theme.BoldStyle.Render("[C]")+" Prune", theme.BoldStyle.Render("[y]")+" Copy Name")
-		} else {
-			actions = append(actions, theme.BoldStyle.Render("[y]")+" Copy Name")
-		}
-		actions = append(actions, theme.BoldStyle.Render("[V]")+" Details")
-		s.WriteString(renderDetailRow("Quick Actions:", strings.Join(actions, "  ")))
 
 		s.WriteString("  " + theme.CyanStyle.Render("└"+strings.Repeat("─", cardWidth-2)+"┘") + "\n")
 	}
