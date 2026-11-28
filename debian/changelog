@@ -1,3 +1,9 @@
+container-ctl (0.22.8) unstable; urgency=medium
+
+  * Version 0.22.8 release
+
+ -- Andrey Vorobev <Andrey.Vorobev.AQA@gmail.com>  Sat, 28 Nov 2026 10:16:06 -0800
+
 container-ctl (0.22.7) unstable; urgency=medium
 
   * Version 0.22.7 release
