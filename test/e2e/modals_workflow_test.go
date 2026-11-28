@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/AndreyJVM/container-ctl/internal/monitor"
 	"github.com/AndreyJVM/container-ctl/internal/tui"
 )
 
@@ -55,7 +56,8 @@ func TestE2E_PruneModalWorkflow(t *testing.T) {
 // TestE2E_ExecModalWorkflow tests cursor cycling, custom command text entry,
 // editing with backspace, cancelling custom input, and dismissing the exec modal.
 func TestE2E_ExecModalWorkflow(t *testing.T) {
-	t.Parallel()
+	cleanupCLI := monitor.SetDockerCLIAvailableCheckerForTesting(func() bool { return true })
+	defer cleanupCLI()
 
 	m := createComprehensiveTestModel()
 

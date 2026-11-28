@@ -276,27 +276,37 @@ func ResetSocketClientsPool() {
 	socketClients = make(map[string]*http.Client)
 }
 
-var dockerCLIAvailableChecker = func() bool {
-	if _, err := ExecLookPath("docker"); err == nil {
-		return true
+var (
+	dockerCLIMu               sync.RWMutex
+	dockerCLIAvailableChecker = func() bool {
+		if _, err := ExecLookPath("docker"); err == nil {
+			return true
+		}
+		if _, err := ExecLookPath("podman"); err == nil {
+			return true
+		}
+		return false
 	}
-	if _, err := ExecLookPath("podman"); err == nil {
-		return true
-	}
-	return false
-}
+)
 
 // IsDockerCLIAvailable checks availability of the docker or podman CLI in PATH.
 func IsDockerCLIAvailable() bool {
-	return dockerCLIAvailableChecker()
+	dockerCLIMu.RLock()
+	checker := dockerCLIAvailableChecker
+	dockerCLIMu.RUnlock()
+	return checker()
 }
 
 // SetDockerCLIAvailableCheckerForTesting overrides the docker CLI check for unit tests and returns a restore function.
 func SetDockerCLIAvailableCheckerForTesting(checker func() bool) func() {
+	dockerCLIMu.Lock()
 	orig := dockerCLIAvailableChecker
 	dockerCLIAvailableChecker = checker
+	dockerCLIMu.Unlock()
 	return func() {
+		dockerCLIMu.Lock()
 		dockerCLIAvailableChecker = orig
+		dockerCLIMu.Unlock()
 	}
 }
 

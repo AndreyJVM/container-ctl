@@ -12,12 +12,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AndreyJVM/container-ctl/internal/monitor"
 	"github.com/creack/pty"
 )
 
 var binaryPath string
 
 func TestMain(m *testing.M) {
+	restoreCLI := monitor.SetDockerCLIAvailableCheckerForTesting(func() bool { return true })
+	defer restoreCLI()
+
 	tempDir, err := os.MkdirTemp("", "container-ctl-e2e-*")
 	if err != nil {
 		panic("failed to create temp dir: " + err.Error())

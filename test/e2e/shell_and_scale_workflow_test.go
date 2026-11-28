@@ -16,6 +16,9 @@ import (
 // keyboard focus toggling, input forwarding, clean closure via Ctrl+X, process exit handling,
 // and PTY launch failure handling.
 func TestE2E_EmbeddedShellFullLifecycle(t *testing.T) {
+	cleanupCLI := monitor.SetDockerCLIAvailableCheckerForTesting(func() bool { return true })
+	defer cleanupCLI()
+
 	fake := &e2eFakeShellSession{}
 	cleanupShell := tui.SetStartEmbeddedShellForTesting(func(cmd *exec.Cmd, width, height int) (tui.EmbeddedShellSession, error) {
 		return fake, nil
