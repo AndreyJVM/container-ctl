@@ -18,7 +18,7 @@ import (
 )
 
 var (
-	version = "v0.22.8"
+	version = "v0.23.0"
 )
 
 const (
