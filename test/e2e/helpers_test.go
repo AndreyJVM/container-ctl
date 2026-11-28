@@ -56,6 +56,18 @@ func sendKey(m tui.Model, key string) (tui.Model, tea.Cmd) {
 	return updated.(tui.Model), cmd
 }
 
+// drainCmd executes a command and passes its returned message into the model.
+func drainCmd(m tui.Model, cmd tea.Cmd) tui.Model {
+	if cmd != nil {
+		msg := cmd()
+		if msg != nil {
+			updated, _ := m.Update(msg)
+			return updated.(tui.Model)
+		}
+	}
+	return m
+}
+
 // sendKeySequence sends multiple keys sequentially to the model via Update.
 func sendKeySequence(m tui.Model, keys ...string) (tui.Model, tea.Cmd) {
 	var lastCmd tea.Cmd

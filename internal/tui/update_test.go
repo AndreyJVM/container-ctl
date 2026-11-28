@@ -268,3 +268,239 @@ func TestUpdate_ExecFinished(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdate_LogsAndInspectFetched(t *testing.T) {
+	t.Parallel()
+
+	t.Run("logsFetchedMsg success opens ModalLogs", func(t *testing.T) {
+		m := newFastTestModel()
+		lines := []string{"line 1", "line 2", "line 3"}
+		msg := logsFetchedMsg{
+			targetName: "my-app",
+			targetID:   "c123",
+			lines:      lines,
+			refresh:    false,
+		}
+		res, cmd := m.Update(msg)
+		m = res.(Model)
+		if cmd != nil {
+			t.Errorf("expected nil cmd on logsFetchedMsg")
+		}
+		if m.activeModal != ModalLogs {
+			t.Errorf("expected activeModal %s, got %s", ModalLogs, m.activeModal)
+		}
+		if m.logsTargetName != "my-app" || m.logsTargetID != "c123" {
+			t.Errorf("target info mismatch: %s / %s", m.logsTargetName, m.logsTargetID)
+		}
+		if len(m.logsLines) != 3 {
+			t.Errorf("expected 3 lines, got %d", len(m.logsLines))
+		}
+	})
+
+	t.Run("logsFetchedMsg refresh updates lines without changing modal", func(t *testing.T) {
+		m := newFastTestModel()
+		m.activeModal = ModalLogs
+		m.logsTargetName = "my-app"
+		m.logsTargetID = "c123"
+		m.logsLines = []string{"old line"}
+
+		msg := logsFetchedMsg{
+			targetName: "my-app",
+			targetID:   "c123",
+			lines:      []string{"new line 1", "new line 2"},
+			refresh:    true,
+		}
+		res, _ := m.Update(msg)
+		m = res.(Model)
+		if m.activeModal != ModalLogs {
+			t.Errorf("expected activeModal to remain %s", ModalLogs)
+		}
+		if len(m.logsLines) != 2 {
+			t.Errorf("expected 2 lines, got %d", len(m.logsLines))
+		}
+		if !strings.Contains(m.actionMessage, "Logs refreshed") {
+			t.Errorf("expected 'Logs refreshed' toast, got %q", m.actionMessage)
+		}
+	})
+
+	t.Run("logsFetchedMsg error displays toast", func(t *testing.T) {
+		m := newFastTestModel()
+		msg := logsFetchedMsg{
+			targetName: "my-app",
+			targetID:   "c123",
+			err:        errors.New("failed to connect to daemon"),
+		}
+		res, _ := m.Update(msg)
+		m = res.(Model)
+		if m.activeModal == ModalLogs {
+			t.Errorf("expected ModalLogs not to open on error")
+		}
+		if !strings.Contains(m.actionMessage, "Logs error: failed to connect to daemon") {
+			t.Errorf("expected error toast, got %q", m.actionMessage)
+		}
+	})
+
+	t.Run("inspectFetchedMsg container detail opens ModalInspect", func(t *testing.T) {
+		m := newFastTestModel()
+		detail := monitor.ContainerDetail{
+			ID:    "cid456",
+			Name:  "web-service",
+			Image: "nginx:alpine",
+		}
+		msg := inspectFetchedMsg{
+			targetID: "cid456",
+			detail:   detail,
+			copyID:   "cid456",
+		}
+		res, cmd := m.Update(msg)
+		m = res.(Model)
+		if cmd != nil {
+			t.Errorf("expected nil cmd on inspectFetchedMsg")
+		}
+		if m.activeModal != ModalInspect {
+			t.Errorf("expected activeModal %s, got %s", ModalInspect, m.activeModal)
+		}
+		if m.inspectTarget.ID != "cid456" || m.inspectCopyID != "cid456" {
+			t.Errorf("inspect container detail mismatch: %+v", m.inspectTarget)
+		}
+	})
+
+	t.Run("inspectFetchedMsg custom lines opens ModalInspect", func(t *testing.T) {
+		m := newFastTestModel()
+		msg := inspectFetchedMsg{
+			targetID:    "net-xyz",
+			customTitle: "NETWORK INSPECTION: bridge-net",
+			customLines: []string{"Name: bridge-net", "Driver: bridge"},
+			copyID:      "net-xyz",
+		}
+		res, _ := m.Update(msg)
+		m = res.(Model)
+		if m.activeModal != ModalInspect {
+			t.Errorf("expected activeModal %s, got %s", ModalInspect, m.activeModal)
+		}
+		if m.inspectCustomTitle != "NETWORK INSPECTION: bridge-net" {
+			t.Errorf("expected custom title, got %q", m.inspectCustomTitle)
+		}
+		if len(m.inspectCustomLines) != 2 {
+			t.Errorf("expected 2 custom lines, got %d", len(m.inspectCustomLines))
+		}
+	})
+
+	t.Run("inspectFetchedMsg error displays toast", func(t *testing.T) {
+		m := newFastTestModel()
+		msg := inspectFetchedMsg{
+			targetID: "net-xyz",
+			err:      errors.New("network inspect not found"),
+		}
+		res, _ := m.Update(msg)
+		m = res.(Model)
+		if m.activeModal == ModalInspect {
+			t.Errorf("expected ModalInspect not to open on error")
+		}
+		if !strings.Contains(m.actionMessage, "Inspect error: network inspect not found") {
+			t.Errorf("expected error toast, got %q", m.actionMessage)
+		}
+	})
+}
+
+func TestCommands_AsyncFetch(t *testing.T) {
+	t.Parallel()
+
+	t.Run("fetchContainerLogsCmd executes and returns logsFetchedMsg", func(t *testing.T) {
+		cmd := fetchContainerLogsCmd("mock-container", "mock-name", 50, false)
+		if cmd == nil {
+			t.Fatalf("expected non-nil cmd")
+		}
+		msg := cmd()
+		logMsg, ok := msg.(logsFetchedMsg)
+		if !ok {
+			t.Fatalf("expected logsFetchedMsg, got %T", msg)
+		}
+		if logMsg.targetName != "mock-name" || logMsg.targetID != "mock-container" {
+			t.Errorf("target mismatch: %s / %s", logMsg.targetName, logMsg.targetID)
+		}
+	})
+
+	t.Run("fetchComposeLogsCmd executes and returns logsFetchedMsg", func(t *testing.T) {
+		cmd := fetchComposeLogsCmd("test-proj", nil, 100, true)
+		if cmd == nil {
+			t.Fatalf("expected non-nil cmd")
+		}
+		msg := cmd()
+		logMsg, ok := msg.(logsFetchedMsg)
+		if !ok {
+			t.Fatalf("expected logsFetchedMsg, got %T", msg)
+		}
+		if logMsg.targetName != "Compose: test-proj" || !logMsg.refresh {
+			t.Errorf("unexpected compose logMsg: %+v", logMsg)
+		}
+	})
+
+	t.Run("fetchSwarmLogsCmd executes and returns logsFetchedMsg", func(t *testing.T) {
+		cmd := fetchSwarmLogsCmd("svc-1", "my-svc", 50, false)
+		if cmd == nil {
+			t.Fatalf("expected non-nil cmd")
+		}
+		msg := cmd()
+		logMsg, ok := msg.(logsFetchedMsg)
+		if !ok {
+			t.Fatalf("expected logsFetchedMsg, got %T", msg)
+		}
+		if logMsg.targetName != "Swarm: my-svc" || logMsg.targetID != "svc-1" {
+			t.Errorf("unexpected swarm logMsg: %+v", logMsg)
+		}
+	})
+
+	t.Run("fetchContainerInspectCmd executes and returns inspectFetchedMsg", func(t *testing.T) {
+		cmd := fetchContainerInspectCmd("cid-inspect-test")
+		if cmd == nil {
+			t.Fatalf("expected non-nil cmd")
+		}
+		msg := cmd()
+		inspMsg, ok := msg.(inspectFetchedMsg)
+		if !ok {
+			t.Fatalf("expected inspectFetchedMsg, got %T", msg)
+		}
+		if inspMsg.targetID != "cid-inspect-test" {
+			t.Errorf("targetID mismatch, got %s", inspMsg.targetID)
+		}
+	})
+
+	t.Run("fetchNetworkInspectCmd executes and returns inspectFetchedMsg", func(t *testing.T) {
+		net := monitor.DockerNetwork{ID: "n123", Name: "app-net", Driver: "bridge"}
+		cmd := fetchNetworkInspectCmd(net)
+		if cmd == nil {
+			t.Fatalf("expected non-nil cmd")
+		}
+		msg := cmd()
+		inspMsg, ok := msg.(inspectFetchedMsg)
+		if !ok {
+			t.Fatalf("expected inspectFetchedMsg, got %T", msg)
+		}
+		if !strings.Contains(inspMsg.customTitle, "app-net") {
+			t.Errorf("expected title to contain 'app-net', got %s", inspMsg.customTitle)
+		}
+		if inspMsg.copyID != "n123" {
+			t.Errorf("expected copyID n123, got %s", inspMsg.copyID)
+		}
+	})
+
+	t.Run("fetchVolumeInspectCmd executes and returns inspectFetchedMsg", func(t *testing.T) {
+		vol := monitor.DockerVolume{Name: "data-vol", Driver: "local"}
+		cmd := fetchVolumeInspectCmd(vol)
+		if cmd == nil {
+			t.Fatalf("expected non-nil cmd")
+		}
+		msg := cmd()
+		inspMsg, ok := msg.(inspectFetchedMsg)
+		if !ok {
+			t.Fatalf("expected inspectFetchedMsg, got %T", msg)
+		}
+		if !strings.Contains(inspMsg.customTitle, "data-vol") {
+			t.Errorf("expected title to contain 'data-vol', got %s", inspMsg.customTitle)
+		}
+		if inspMsg.copyID != "data-vol" {
+			t.Errorf("expected copyID data-vol, got %s", inspMsg.copyID)
+		}
+	})
+}

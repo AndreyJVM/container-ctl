@@ -464,14 +464,24 @@ func TestContainerStartStopAndRestartHotkeys(t *testing.T) {
 
 	// 4. 'i' and 'l' hotkeys invoke inspect and logs without panic
 	m.cursorIdx = 0
-	res, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("i")})
+	res, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("i")})
 	mInspect := res.(Model)
+	if cmd != nil {
+		msg := cmd()
+		res, _ = mInspect.Update(msg)
+		mInspect = res.(Model)
+	}
 	if mInspect.activeModal != ModalInspect && !strings.Contains(mInspect.actionMessage, "Inspect error") {
 		t.Errorf("expected inspect modal or toast error, got: %q", mInspect.actionMessage)
 	}
 
-	res, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("l")})
+	res, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("l")})
 	mLogs := res.(Model)
+	if cmd != nil {
+		msg := cmd()
+		res, _ = mLogs.Update(msg)
+		mLogs = res.(Model)
+	}
 	if mLogs.activeModal != ModalLogs && !strings.Contains(mLogs.actionMessage, "Logs error") {
 		t.Errorf("expected logs modal or toast error, got: %q", mLogs.actionMessage)
 	}
@@ -1151,8 +1161,13 @@ func TestComposeTabNavigationAndActions(t *testing.T) {
 		}
 
 		// Test 'l' opens logs modal or triggers toast feedback
-		res, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("l")})
+		res, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("l")})
 		mLogs := res.(Model)
+		if cmd != nil {
+			msg := cmd()
+			res, _ = mLogs.Update(msg)
+			mLogs = res.(Model)
+		}
 		if mLogs.activeModal == ModalLogs {
 			if !strings.Contains(mLogs.logsTargetName, "proj-beta") {
 				t.Errorf("expected logsTargetName to contain 'proj-beta', got %q", mLogs.logsTargetName)
@@ -1334,8 +1349,13 @@ func TestNetworksInspectAndCopy(t *testing.T) {
 	m.networkCursorIdx = 0
 
 	// 1. Inspect network via Enter
-	res, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	res, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	mInspect := res.(Model)
+	if cmd != nil {
+		msg := cmd()
+		res, _ = mInspect.Update(msg)
+		mInspect = res.(Model)
+	}
 	if mInspect.activeModal != ModalInspect {
 		t.Errorf("expected activeModal %s, got %s", ModalInspect, mInspect.activeModal)
 	}
@@ -1396,8 +1416,13 @@ func TestNetworksInspectModal(t *testing.T) {
 	}
 
 	// Inspect on Networks tab with Enter
-	res, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	res, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = res.(Model)
+	if cmd != nil {
+		msg := cmd()
+		res, _ = m.Update(msg)
+		m = res.(Model)
+	}
 	if m.activeModal != ModalInspect {
 		t.Fatalf("expected ModalInspect opened for network, got %q", m.activeModal)
 	}
@@ -1561,8 +1586,13 @@ func TestVolumesInspectAndCopy(t *testing.T) {
 	m.volumeCursorIdx = 0
 
 	// 1. Inspect volume via 'i'
-	res, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'i'}})
+	res, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'i'}})
 	mInspect := res.(Model)
+	if cmd != nil {
+		msg := cmd()
+		res, _ = mInspect.Update(msg)
+		mInspect = res.(Model)
+	}
 	if mInspect.activeModal != ModalInspect {
 		t.Errorf("expected activeModal %s, got %s", ModalInspect, mInspect.activeModal)
 	}
@@ -1623,8 +1653,13 @@ func TestVolumesInspectModal(t *testing.T) {
 	}
 
 	// Inspect on Volumes tab with 'i'
-	res, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'i'}})
+	res, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'i'}})
 	m = res.(Model)
+	if cmd != nil {
+		msg := cmd()
+		res, _ = m.Update(msg)
+		m = res.(Model)
+	}
 	if m.activeModal != ModalInspect {
 		t.Fatalf("expected ModalInspect opened for volume, got %q", m.activeModal)
 	}
@@ -1774,8 +1809,13 @@ func TestSwarmLogsAndCopy(t *testing.T) {
 	m.swarmCursorIdx = 0
 
 	// 1. Swarm logs via 'l'
-	res, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'l'}})
+	res, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'l'}})
 	mLogs := res.(Model)
+	if cmd != nil {
+		msg := cmd()
+		res, _ = mLogs.Update(msg)
+		mLogs = res.(Model)
+	}
 	if mLogs.activeModal == ModalLogs {
 		if mLogs.logsTargetID != "svc123" {
 			t.Errorf("expected logsTargetID svc123, got %s", mLogs.logsTargetID)

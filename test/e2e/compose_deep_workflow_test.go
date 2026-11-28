@@ -180,7 +180,8 @@ func TestE2E_ComposeLifecycleActionsAndModals(t *testing.T) {
 	assertModalClosed(t, m)
 
 	// Press 'l' to open Compose Logs modal
-	m, _ = sendKey(m, "l")
+	m, cmd := sendKey(m, "l")
+	m = drainCmd(m, cmd)
 	assertModal(t, m, tui.ModalLogs)
 	assertContains(t, m.View(), "monitoring-tools")
 

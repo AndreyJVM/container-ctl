@@ -1483,6 +1483,49 @@ func TestDirectViewerModalHandlers(t *testing.T) {
 			t.Errorf("expected logsScroll=0 after PgUp, got %d", updated.logsScroll)
 		}
 
+		// Home / g scrolls to top
+		updated.logsScroll = 5
+		res, _ = updated.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'g'}})
+		updated = res.(Model)
+		if updated.logsScroll != 0 {
+			t.Errorf("expected logsScroll=0 after 'g', got %d", updated.logsScroll)
+		}
+
+		res, _ = updated.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyHome})
+		updated = res.(Model)
+		if updated.logsScroll != 0 {
+			t.Errorf("expected logsScroll=0 after Home, got %d", updated.logsScroll)
+		}
+
+		// End / G scrolls to bottom
+		res, _ = updated.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'G'}})
+		updated = res.(Model)
+		if updated.logsScroll != 0 && len(updated.logsLines) > 18 {
+			t.Errorf("expected logsScroll to jump to bottom on 'G'")
+		}
+
+		res, _ = updated.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyEnd})
+		updated = res.(Model)
+		if updated.logsScroll < 0 {
+			t.Errorf("expected valid logsScroll on End")
+		}
+
+		// Copy logs with 'y'
+		defer clipboard.TestLock()()
+		var logBuf bytes.Buffer
+		origWriter := clipboard.GetOutputWriter()
+		clipboard.SetOutputWriter(&logBuf)
+		defer func() { clipboard.SetOutputWriter(origWriter) }()
+
+		res, _ = updated.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+		updated = res.(Model)
+		if !strings.Contains(logBuf.String(), "\x1b]52;") {
+			t.Errorf("expected OSC 52 sequence in clipboard buffer, got %q", logBuf.String())
+		}
+		if !strings.Contains(updated.actionMessage, "Copied") {
+			t.Errorf("expected toast message after copying logs, got %q", updated.actionMessage)
+		}
+
 		// Quit
 		res, _ = updated.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
 		updated = res.(Model)
@@ -1513,6 +1556,33 @@ func TestDirectViewerModalHandlers(t *testing.T) {
 		updated = res.(Model)
 		if updated.inspectScroll != 0 {
 			t.Errorf("expected inspectScroll=0, got %d", updated.inspectScroll)
+		}
+
+		// Home / g
+		updated.inspectScroll = 10
+		res, _ = updated.handleInspectModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'g'}})
+		updated = res.(Model)
+		if updated.inspectScroll != 0 {
+			t.Errorf("expected inspectScroll=0 after 'g', got %d", updated.inspectScroll)
+		}
+
+		// End / G
+		res, _ = updated.handleInspectModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'G'}})
+		updated = res.(Model)
+		if updated.inspectScroll != 12 { // 30 - 18
+			t.Errorf("expected inspectScroll=12 after 'G', got %d", updated.inspectScroll)
+		}
+
+		res, _ = updated.handleInspectModalInput(tea.KeyMsg{Type: tea.KeyHome})
+		updated = res.(Model)
+		if updated.inspectScroll != 0 {
+			t.Errorf("expected inspectScroll=0 after Home, got %d", updated.inspectScroll)
+		}
+
+		res, _ = updated.handleInspectModalInput(tea.KeyMsg{Type: tea.KeyEnd})
+		updated = res.(Model)
+		if updated.inspectScroll != 12 {
+			t.Errorf("expected inspectScroll=12 after End, got %d", updated.inspectScroll)
 		}
 
 		// Esc closes modal

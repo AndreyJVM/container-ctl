@@ -439,6 +439,52 @@ func (m Model) handleLogsModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		total := m.countFilteredLogs()
 		m.logsScroll = min(max(0, total-10), m.logsScroll+10)
 		return m, nil
+
+	case "g", "home":
+		m.logsScroll = 0
+		return m, nil
+
+	case "G", "end":
+		total := m.countFilteredLogs()
+		m.logsScroll = max(0, total-18)
+		return m, nil
+
+	case "y", "Y":
+		if len(m.logsLines) == 0 {
+			m.showToast("No logs to copy")
+			return m, nil
+		}
+		linesToCopy := m.logsLines
+		if m.logsFilterQuery != "" {
+			matcher, _, _ := modals.CompileLogMatcher(m.logsFilterQuery)
+			var filtered []string
+			for _, l := range m.logsLines {
+				if matcher(l) {
+					filtered = append(filtered, l)
+				}
+			}
+			linesToCopy = filtered
+		}
+		if len(linesToCopy) == 0 {
+			m.showToast("No matching logs to copy")
+			return m, nil
+		}
+		text := strings.Join(linesToCopy, "\n")
+		m.copyToClipboard(text)
+		return m, nil
+
+	case "r", "R":
+		if m.logsTargetID == "" {
+			return m, nil
+		}
+		m.showToast("Refreshing logs...")
+		if strings.HasPrefix(m.logsTargetName, "Compose: ") {
+			return m, fetchComposeLogsCmd(m.logsTargetID, m.dockerInfo.Containers, 150, true)
+		} else if strings.HasPrefix(m.logsTargetName, "Swarm: ") {
+			return m, fetchSwarmLogsCmd(m.logsTargetID, m.logsTargetName, 150, true)
+		} else {
+			return m, fetchContainerLogsCmd(m.logsTargetID, m.logsTargetName, 120, true)
+		}
 	}
 	return m, nil
 }
@@ -469,6 +515,15 @@ func (m Model) handleInspectModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "pgdown":
 		total := m.countInspectLines()
 		m.inspectScroll = min(max(0, total-10), m.inspectScroll+10)
+		return m, nil
+
+	case "g", "home":
+		m.inspectScroll = 0
+		return m, nil
+
+	case "G", "end":
+		total := m.countInspectLines()
+		m.inspectScroll = max(0, total-18)
 		return m, nil
 
 	case "y", "Y":

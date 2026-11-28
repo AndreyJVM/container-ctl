@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,7 +10,6 @@ import (
 
 	"github.com/AndreyJVM/container-ctl/internal/clipboard"
 	"github.com/AndreyJVM/container-ctl/internal/monitor"
-	"github.com/AndreyJVM/container-ctl/internal/tui/modals"
 	"github.com/AndreyJVM/container-ctl/internal/tui/views"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -60,17 +58,8 @@ func (m Model) handleDockerInspect() (Model, tea.Cmd) {
 	containers := m.getFilteredContainers()
 	if len(containers) > 0 && m.cursorIdx < len(containers) {
 		c := containers[m.cursorIdx]
-		detail, err := monitor.GetContainerDetail(c.ID)
-		if err != nil {
-			m.showToast("Inspect error: " + err.Error())
-		} else {
-			m.inspectTarget = detail
-			m.inspectCustomTitle = ""
-			m.inspectCustomLines = nil
-			m.inspectCopyID = c.ID
-			m.inspectScroll = 0
-			m.openModal(ModalInspect)
-		}
+		m.showToast(fmt.Sprintf("Inspecting %s...", c.Name))
+		return m, fetchContainerInspectCmd(c.ID)
 	}
 	return m, nil
 }
@@ -79,16 +68,8 @@ func (m Model) handleDockerLogs() (Model, tea.Cmd) {
 	containers := m.getFilteredContainers()
 	if len(containers) > 0 && m.cursorIdx < len(containers) {
 		c := containers[m.cursorIdx]
-		m.logsTargetName = c.Name
-		m.logsTargetID = c.ID
-		logs, err := monitor.GetContainerLogs(c.ID, 120)
-		if err != nil {
-			m.showToast("Logs error: " + err.Error())
-		} else {
-			m.logsLines = strings.Split(strings.TrimSpace(logs), "\n")
-			m.logsScroll = max(0, len(m.logsLines)-18)
-			m.openModal(ModalLogs)
-		}
+		m.showToast(fmt.Sprintf("Loading logs for %s...", c.Name))
+		return m, fetchContainerLogsCmd(c.ID, c.Name, 120, false)
 	}
 	return m, nil
 }
@@ -250,16 +231,8 @@ func (m Model) handleComposeLogs() (Model, tea.Cmd) {
 	compose := m.getFilteredCompose()
 	if len(compose) > 0 && m.composeCursorIdx < len(compose) {
 		proj := compose[m.composeCursorIdx]
-		m.logsTargetName = "Compose: " + proj.Name
-		m.logsTargetID = proj.Name
-		logs, err := monitor.GetComposeProjectLogs(proj.Name, m.dockerInfo.Containers, 150)
-		if err != nil {
-			m.showToast("Logs error: " + err.Error())
-		} else {
-			m.logsLines = strings.Split(strings.TrimSpace(logs), "\n")
-			m.logsScroll = max(0, len(m.logsLines)-18)
-			m.openModal(ModalLogs)
-		}
+		m.showToast(fmt.Sprintf("Loading logs for %s...", proj.Name))
+		return m, fetchComposeLogsCmd(proj.Name, m.dockerInfo.Containers, 150, false)
 	}
 	return m, nil
 }
@@ -321,21 +294,8 @@ func (m Model) handleNetworksInspect() (Model, tea.Cmd) {
 	networks := m.getFilteredNetworks()
 	if len(networks) > 0 && m.networkCursorIdx < len(networks) {
 		net := networks[m.networkCursorIdx]
-		inspectStr, _ := monitor.GetNetworkInspectJSON(net.ID)
-		if strings.TrimSpace(inspectStr) == "" {
-			if b, mErr := json.MarshalIndent(net, "", "  "); mErr == nil {
-				inspectStr = string(b)
-			}
-		}
-		m.inspectTarget = monitor.ContainerDetail{}
-		m.inspectCustomTitle = fmt.Sprintf("NETWORK INSPECTION: %s", net.Name)
-		m.inspectCustomLines = modals.BuildNetworkInspectLines(net, inspectStr)
-		m.inspectCopyID = net.ID
-		if m.inspectCopyID == "" {
-			m.inspectCopyID = net.Name
-		}
-		m.inspectScroll = 0
-		m.openModal(ModalInspect)
+		m.showToast(fmt.Sprintf("Inspecting network %s...", net.Name))
+		return m, fetchNetworkInspectCmd(net)
 	}
 	return m, nil
 }
@@ -369,18 +329,8 @@ func (m Model) handleVolumesInspect() (Model, tea.Cmd) {
 	volumes := m.getFilteredVolumes()
 	if len(volumes) > 0 && m.volumeCursorIdx < len(volumes) {
 		vol := volumes[m.volumeCursorIdx]
-		inspectStr, _ := monitor.GetVolumeInspectJSON(vol.Name)
-		if strings.TrimSpace(inspectStr) == "" {
-			if b, mErr := json.MarshalIndent(vol, "", "  "); mErr == nil {
-				inspectStr = string(b)
-			}
-		}
-		m.inspectTarget = monitor.ContainerDetail{}
-		m.inspectCustomTitle = fmt.Sprintf("VOLUME INSPECTION: %s", vol.Name)
-		m.inspectCustomLines = modals.BuildVolumeInspectLines(vol, inspectStr)
-		m.inspectCopyID = vol.Name
-		m.inspectScroll = 0
-		m.openModal(ModalInspect)
+		m.showToast(fmt.Sprintf("Inspecting volume %s...", vol.Name))
+		return m, fetchVolumeInspectCmd(vol)
 	}
 	return m, nil
 }
@@ -412,16 +362,8 @@ func (m Model) handleVolumesRemoveModal() (Model, tea.Cmd) {
 func (m Model) handleSwarmLogs() (Model, tea.Cmd) {
 	if len(m.swarm.Services) > 0 && m.swarmCursorIdx < len(m.swarm.Services) {
 		svc := m.swarm.Services[m.swarmCursorIdx]
-		m.logsTargetName = "Swarm: " + svc.Name
-		m.logsTargetID = svc.ID
-		logs, err := monitor.GetSwarmServiceLogs(svc.ID, 150)
-		if err != nil {
-			m.showToast("Logs error: " + err.Error())
-		} else {
-			m.logsLines = strings.Split(strings.TrimSpace(logs), "\n")
-			m.logsScroll = max(0, len(m.logsLines)-18)
-			m.openModal(ModalLogs)
-		}
+		m.showToast(fmt.Sprintf("Loading logs for %s...", svc.Name))
+		return m, fetchSwarmLogsCmd(svc.ID, svc.Name, 150, false)
 	}
 	return m, nil
 }

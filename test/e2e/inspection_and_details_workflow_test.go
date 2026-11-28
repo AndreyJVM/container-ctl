@@ -83,7 +83,8 @@ func TestE2E_NetworkAndVolumeInspectionWorkflow(t *testing.T) {
 	assertTab(t, m, tui.TabNetworks)
 
 	// Open Network Inspect with Enter
-	m, _ = sendKey(m, "enter")
+	m, cmd := sendKey(m, "enter")
+	m = drainCmd(m, cmd)
 	assertModal(t, m, tui.ModalInspect)
 
 	inspectView := m.View()
@@ -114,7 +115,8 @@ func TestE2E_NetworkAndVolumeInspectionWorkflow(t *testing.T) {
 	assertTab(t, m, tui.TabVolumes)
 
 	// Open Volume Inspect with 'i'
-	m, _ = sendKey(m, "i")
+	m, cmd = sendKey(m, "i")
+	m = drainCmd(m, cmd)
 	assertModal(t, m, tui.ModalInspect)
 
 	volInspectView := m.View()

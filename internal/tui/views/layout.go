@@ -112,12 +112,17 @@ func RenderFooter(ctx FooterContext) string {
 					theme.BoldStyle.Render("[Esc / Q]") + " Close"
 			}
 		} else if ctx.ActiveModal == "logs" {
-			content = theme.BoldStyle.Render("[/]") + " Search (Regex)  |  " +
-				theme.BoldStyle.Render("[Esc / Q]") + " Close  |  " +
-				theme.BoldStyle.Render("[↑ / ↓ / PgUp / PgDn]") + " Scroll"
+			content = theme.BoldStyle.Render("[/]") + " Search  |  " +
+				theme.BoldStyle.Render("[r]") + " Refresh  |  " +
+				theme.BoldStyle.Render("[y]") + " Copy  |  " +
+				theme.BoldStyle.Render("[g/G]") + " Top/End  |  " +
+				theme.BoldStyle.Render("[↑ / ↓ / PgUp / PgDn]") + " Scroll  |  " +
+				theme.BoldStyle.Render("[Esc / Q]") + " Close"
 		} else {
-			content = theme.BoldStyle.Render("[Esc / Q]") + " Close  |  " +
-				theme.BoldStyle.Render("[↑ / ↓ / PgUp / PgDn]") + " Scroll"
+			content = theme.BoldStyle.Render("[y]") + " Copy  |  " +
+				theme.BoldStyle.Render("[g/G]") + " Top/End  |  " +
+				theme.BoldStyle.Render("[↑ / ↓ / PgUp / PgDn]") + " Scroll  |  " +
+				theme.BoldStyle.Render("[Esc / Q]") + " Close"
 		}
 	} else if ctx.ShellActive {
 		if ctx.ShellFocused {

@@ -3,6 +3,7 @@ package tui
 import (
 	"time"
 
+	"github.com/AndreyJVM/container-ctl/internal/monitor"
 	"github.com/AndreyJVM/container-ctl/internal/tui/actions"
 )
 
@@ -46,3 +47,39 @@ type dataFetchedMsg = actions.DataFetchedMsg
 
 // actionFinishedMsg is returned upon completion of an async container or compose operation.
 type actionFinishedMsg = actions.FinishedMsg
+
+// logsFetchedMsg is dispatched asynchronously when container or service logs are retrieved.
+type logsFetchedMsg struct {
+	targetName string
+	targetID   string
+	lines      []string
+	err        error
+	refresh    bool
+}
+
+// NewLogsFetchedMsg constructs a logsFetchedMsg for testing.
+func NewLogsFetchedMsg(name, id string, lines []string, err error, refresh bool) any {
+	return logsFetchedMsg{targetName: name, targetID: id, lines: lines, err: err, refresh: refresh}
+}
+
+// inspectFetchedMsg is dispatched asynchronously when container, network, or volume details are retrieved.
+type inspectFetchedMsg struct {
+	targetID    string
+	detail      monitor.ContainerDetail
+	customTitle string
+	customLines []string
+	copyID      string
+	err         error
+}
+
+// NewInspectFetchedMsg constructs an inspectFetchedMsg for testing.
+func NewInspectFetchedMsg(targetID string, detail monitor.ContainerDetail, customTitle string, customLines []string, copyID string, err error) any {
+	return inspectFetchedMsg{
+		targetID:    targetID,
+		detail:      detail,
+		customTitle: customTitle,
+		customLines: customLines,
+		copyID:      copyID,
+		err:         err,
+	}
+}

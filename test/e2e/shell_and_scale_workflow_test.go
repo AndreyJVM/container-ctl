@@ -164,7 +164,8 @@ func TestE2E_ComposeServiceLogsWorkflow(t *testing.T) {
 	assertContains(t, m.View(), "microservices-stack")
 
 	// 2. Press 'l' to open Compose project logs
-	m, _ = sendKey(m, "l")
+	m, cmd := sendKey(m, "l")
+	m = drainCmd(m, cmd)
 	assertModal(t, m, tui.ModalLogs)
 
 	logsView := m.View()

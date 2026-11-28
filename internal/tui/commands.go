@@ -1,8 +1,13 @@
 package tui
 
 import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
 	"github.com/AndreyJVM/container-ctl/internal/monitor"
 	"github.com/AndreyJVM/container-ctl/internal/tui/actions"
+	"github.com/AndreyJVM/container-ctl/internal/tui/modals"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -125,4 +130,100 @@ func executePrune(option int) (string, error) {
 
 func pruneCmd(option int) tea.Cmd {
 	return wrapAction(actions.Prune(option))
+}
+
+func fetchContainerLogsCmd(id, name string, tail int, refresh bool) tea.Cmd {
+	return func() tea.Msg {
+		logs, err := monitor.GetContainerLogs(id, tail)
+		if err != nil {
+			return logsFetchedMsg{targetName: name, targetID: id, err: err, refresh: refresh}
+		}
+		var lines []string
+		if trimmed := strings.TrimSpace(logs); trimmed != "" {
+			lines = strings.Split(trimmed, "\n")
+		}
+		return logsFetchedMsg{targetName: name, targetID: id, lines: lines, refresh: refresh}
+	}
+}
+
+func fetchComposeLogsCmd(name string, containers []monitor.ContainerItem, tail int, refresh bool) tea.Cmd {
+	return func() tea.Msg {
+		logs, err := monitor.GetComposeProjectLogs(name, containers, tail)
+		targetName := "Compose: " + name
+		if err != nil {
+			return logsFetchedMsg{targetName: targetName, targetID: name, err: err, refresh: refresh}
+		}
+		var lines []string
+		if trimmed := strings.TrimSpace(logs); trimmed != "" {
+			lines = strings.Split(trimmed, "\n")
+		}
+		return logsFetchedMsg{targetName: targetName, targetID: name, lines: lines, refresh: refresh}
+	}
+}
+
+func fetchSwarmLogsCmd(id, name string, tail int, refresh bool) tea.Cmd {
+	return func() tea.Msg {
+		logs, err := monitor.GetSwarmServiceLogs(id, tail)
+		targetName := "Swarm: " + name
+		if err != nil {
+			return logsFetchedMsg{targetName: targetName, targetID: id, err: err, refresh: refresh}
+		}
+		var lines []string
+		if trimmed := strings.TrimSpace(logs); trimmed != "" {
+			lines = strings.Split(trimmed, "\n")
+		}
+		return logsFetchedMsg{targetName: targetName, targetID: id, lines: lines, refresh: refresh}
+	}
+}
+
+func fetchContainerInspectCmd(id string) tea.Cmd {
+	return func() tea.Msg {
+		detail, err := monitor.GetContainerDetail(id)
+		if err != nil {
+			return inspectFetchedMsg{targetID: id, err: err}
+		}
+		return inspectFetchedMsg{
+			targetID: id,
+			detail:   detail,
+			copyID:   id,
+		}
+	}
+}
+
+func fetchNetworkInspectCmd(net monitor.DockerNetwork) tea.Cmd {
+	return func() tea.Msg {
+		inspectStr, _ := monitor.GetNetworkInspectJSON(net.ID)
+		if strings.TrimSpace(inspectStr) == "" {
+			if b, mErr := json.MarshalIndent(net, "", "  "); mErr == nil {
+				inspectStr = string(b)
+			}
+		}
+		copyID := net.ID
+		if copyID == "" {
+			copyID = net.Name
+		}
+		return inspectFetchedMsg{
+			targetID:    net.ID,
+			customTitle: fmt.Sprintf("NETWORK INSPECTION: %s", net.Name),
+			customLines: modals.BuildNetworkInspectLines(net, inspectStr),
+			copyID:      copyID,
+		}
+	}
+}
+
+func fetchVolumeInspectCmd(vol monitor.DockerVolume) tea.Cmd {
+	return func() tea.Msg {
+		inspectStr, _ := monitor.GetVolumeInspectJSON(vol.Name)
+		if strings.TrimSpace(inspectStr) == "" {
+			if b, mErr := json.MarshalIndent(vol, "", "  "); mErr == nil {
+				inspectStr = string(b)
+			}
+		}
+		return inspectFetchedMsg{
+			targetID:    vol.Name,
+			customTitle: fmt.Sprintf("VOLUME INSPECTION: %s", vol.Name),
+			customLines: modals.BuildVolumeInspectLines(vol, inspectStr),
+			copyID:      vol.Name,
+		}
+	}
 }

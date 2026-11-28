@@ -23,6 +23,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case actions.FinishedMsg:
 		return m.handleActionResult(msg.Err, msg.Message, msg.Refresh)
 
+	case logsFetchedMsg:
+		return m.handleLogsFetched(msg)
+
+	case inspectFetchedMsg:
+		return m.handleInspectFetched(msg)
+
 	case actions.DataFetchedMsg:
 		m.applyActionsData(msg)
 		return m, nil
@@ -112,4 +118,36 @@ func (m *Model) handleActionResult(err error, message string, refresh bool) (tea
 		return *m, m.FetchDataCmd()
 	}
 	return *m, nil
+}
+
+func (m Model) handleLogsFetched(msg logsFetchedMsg) (tea.Model, tea.Cmd) {
+	if msg.err != nil {
+		m.showToast("Logs error: " + msg.err.Error())
+		return m, nil
+	}
+	m.logsTargetName = msg.targetName
+	m.logsTargetID = msg.targetID
+	m.logsLines = msg.lines
+	total := m.countFilteredLogs()
+	m.logsScroll = max(0, total-18)
+	if msg.refresh {
+		m.showToast("Logs refreshed")
+	} else {
+		m.openModal(ModalLogs)
+	}
+	return m, nil
+}
+
+func (m Model) handleInspectFetched(msg inspectFetchedMsg) (tea.Model, tea.Cmd) {
+	if msg.err != nil {
+		m.showToast("Inspect error: " + msg.err.Error())
+		return m, nil
+	}
+	m.inspectTarget = msg.detail
+	m.inspectCustomTitle = msg.customTitle
+	m.inspectCustomLines = msg.customLines
+	m.inspectCopyID = msg.copyID
+	m.inspectScroll = 0
+	m.openModal(ModalInspect)
+	return m, nil
 }
