@@ -75,277 +75,320 @@ type FooterContext struct {
 	SelectedCount int
 }
 
+type confirmFooterSpec struct {
+	action string
+	danger bool
+}
+
+var confirmModalFooters = map[string]confirmFooterSpec{
+	"compose_down":     {action: "Down", danger: false},
+	"remove_container": {action: "Remove", danger: true},
+	"remove_image":     {action: "Remove Image", danger: true},
+	"remove_network":   {action: "Remove Network", danger: true},
+	"remove_volume":    {action: "Remove Volume", danger: true},
+}
+
+func footerHint(keys, desc string) string {
+	return theme.BoldStyle.Render("["+keys+"]") + " " + desc
+}
+
+func footerDangerHint(keys, desc string) string {
+	return theme.RedStyle.Render("["+keys+"]") + " " + desc
+}
+
+func footerJoin(parts ...string) string {
+	return strings.Join(parts, "  |  ")
+}
+
 // RenderFooter renders the bottom hotkeys guide.
 func RenderFooter(ctx FooterContext) string {
 	var content string
 
-	if ctx.ActiveModal != "" {
-		if ctx.ActiveModal == "compose_down" {
-			content = theme.BoldStyle.Render("[Y]") + " Confirm (Down)  |  " +
-				theme.BoldStyle.Render("[N / Esc]") + " Cancel"
-		} else if ctx.ActiveModal == "remove_container" {
-			content = theme.RedStyle.Render("[Y]") + " Confirm (Remove)  |  " +
-				theme.BoldStyle.Render("[N / Esc]") + " Cancel"
-		} else if ctx.ActiveModal == "remove_image" {
-			content = theme.RedStyle.Render("[Y]") + " Confirm (Remove Image)  |  " +
-				theme.BoldStyle.Render("[N / Esc]") + " Cancel"
-		} else if ctx.ActiveModal == "remove_network" {
-			content = theme.RedStyle.Render("[Y]") + " Confirm (Remove Network)  |  " +
-				theme.BoldStyle.Render("[N / Esc]") + " Cancel"
-		} else if ctx.ActiveModal == "remove_volume" {
-			content = theme.RedStyle.Render("[Y]") + " Confirm (Remove Volume)  |  " +
-				theme.BoldStyle.Render("[N / Esc]") + " Cancel"
-		} else if ctx.ActiveModal == "exec" {
-			content = theme.BoldStyle.Render("[1-7 / Enter]") + " Select Action  |  " +
-				theme.BoldStyle.Render("[Esc / Q]") + " Cancel"
-		} else if ctx.ActiveModal == "swarm_scale" {
-			content = theme.BoldStyle.Render("[+ / - / ↑ / ↓]") + " Adjust  |  " +
-				theme.BoldStyle.Render("[0-9]") + " Type  |  " +
-				theme.BoldStyle.Render("[Enter]") + " Apply  |  " +
-				theme.BoldStyle.Render("[Esc / Q]") + " Cancel"
-		} else if ctx.ActiveModal == "prune" {
-			if ctx.PruneConfirm > 0 {
-				content = theme.BoldStyle.Render("[Y]") + " Confirm Prune  |  " +
-					theme.BoldStyle.Render("[N / Esc]") + " Cancel"
-			} else {
-				content = theme.BoldStyle.Render("[1-4]") + " Select Action  |  " +
-					theme.BoldStyle.Render("[Esc / Q]") + " Close"
-			}
-		} else if ctx.ActiveModal == "logs" {
-			content = theme.BoldStyle.Render("[/]") + " Search  |  " +
-				theme.BoldStyle.Render("[r]") + " Refresh  |  " +
-				theme.BoldStyle.Render("[y]") + "/" + theme.BoldStyle.Render("[s]") + " Safe Copy  |  " +
-				theme.BoldStyle.Render("[w]") + " Export  |  " +
-				theme.BoldStyle.Render("[g/G]") + " Top/End  |  " +
-				theme.BoldStyle.Render("[↑ / ↓ / PgUp / PgDn]") + " Scroll  |  " +
-				theme.BoldStyle.Render("[Esc / Q]") + " Close"
-		} else {
-			content = theme.BoldStyle.Render("[y]") + " Copy  |  " +
-				theme.BoldStyle.Render("[s]") + " Safe Copy  |  " +
-				theme.BoldStyle.Render("[w]") + " Export  |  " +
-				theme.BoldStyle.Render("[g/G]") + " Top/End  |  " +
-				theme.BoldStyle.Render("[↑ / ↓ / PgUp / PgDn]") + " Scroll  |  " +
-				theme.BoldStyle.Render("[Esc / Q]") + " Close"
-		}
-	} else if ctx.ShellActive {
-		if ctx.ShellFocused {
-			content = theme.BoldStyle.Render("[Ctrl+X]") + " Close terminal  |  " +
-				theme.BoldStyle.Render("[Ctrl+]]") + " Return to container-ctl  |  " +
-				theme.BoldStyle.Render("[Ctrl+D]") + " Exit shell"
-		} else {
-			content = theme.BoldStyle.Render("[E]") + " Focus terminal  |  " +
-				theme.BoldStyle.Render("[Ctrl+X]") + " Close terminal  |  " +
-				theme.BoldStyle.Render("[Q]") + " Quit"
-		}
-	} else if ctx.ActiveTab == 1 {
-		if ctx.IsFiltering {
-			content = theme.BoldStyle.Render("[Enter]") + " Apply Filter  |  " +
-				theme.BoldStyle.Render("[Esc]") + " Cancel"
-		} else if ctx.SelectedCount > 0 {
-			row1 := theme.BoldStyle.Render("[Space]") + " Toggle  |  " +
-				theme.BoldStyle.Render("[A]") + " Select All  |  " +
-				theme.BoldStyle.Render("[Esc]") + " Clear  |  " +
-				theme.BoldStyle.Render("[S]") + fmt.Sprintf(" Start/Stop (%d)  |  ", ctx.SelectedCount) +
-				theme.BoldStyle.Render("[P]") + fmt.Sprintf(" Restart (%d)", ctx.SelectedCount)
-			row2 := theme.BoldStyle.Render("[K]") + fmt.Sprintf(" Kill (%d)  |  ", ctx.SelectedCount) +
-				theme.BoldStyle.Render("[x]") + fmt.Sprintf(" Remove (%d)  |  ", ctx.SelectedCount) +
-				theme.BoldStyle.Render("[?]") + " Help  |  " +
-				theme.BoldStyle.Render("[Q]") + " Quit"
-			content = row1 + "\n" + row2
-		} else if ctx.FilterQuery != "" {
-			row1 := theme.BoldStyle.Render("[↑ / ↓]") + " Select  |  " +
-				theme.BoldStyle.Render("[Esc]") + " Clear Filter  |  " +
-				theme.BoldStyle.Render("[Enter/I]") + " Info  |  " +
-				theme.BoldStyle.Render("[L]") + " Logs  |  " +
-				theme.BoldStyle.Render("[E]") + " Shell  |  " +
-				theme.BoldStyle.Render("[S]") + " Start/Stop  |  " +
-				theme.BoldStyle.Render("[P]") + " Restart  |  " +
-				theme.BoldStyle.Render("[K]") + " Kill  |  " +
-				theme.BoldStyle.Render("[x]") + " Remove"
-			row2 := theme.BoldStyle.Render("[O]") + " Sort  |  " +
-				theme.BoldStyle.Render("[V]") + " Details  |  " +
-				theme.BoldStyle.Render("[w]") + " Web  |  " +
-				theme.BoldStyle.Render("[y]") + " Copy  |  " +
-				theme.BoldStyle.Render("[C]") + " Prune  |  " +
-				theme.BoldStyle.Render("[R]") + " Refresh  |  " +
-				theme.BoldStyle.Render("[?]") + " Help  |  " +
-				theme.BoldStyle.Render("[Q]") + " Quit"
-			content = row1 + "\n" + row2
-		} else if ctx.Width > 0 && ctx.Width < 95 {
-			row1 := theme.BoldStyle.Render("[↑ / ↓]") + " Select  |  " +
-				theme.BoldStyle.Render("[Enter/I]") + " Info  |  " +
-				theme.BoldStyle.Render("[L]") + " Logs  |  " +
-				theme.BoldStyle.Render("[E]") + " Shell  |  " +
-				theme.BoldStyle.Render("[S]") + " Start/Stop  |  " +
-				theme.BoldStyle.Render("[K]") + " Kill  |  " +
-				theme.BoldStyle.Render("[x]") + " Remove"
-			row2 := theme.BoldStyle.Render("[/]") + " Search  |  " +
-				theme.BoldStyle.Render("[O]") + " Sort  |  " +
-				theme.BoldStyle.Render("[V]") + " Details  |  " +
-				theme.BoldStyle.Render("[P]") + " Restart  |  " +
-				theme.BoldStyle.Render("[w]") + " Web  |  " +
-				theme.BoldStyle.Render("[y]") + " Copy  |  " +
-				theme.BoldStyle.Render("[C]") + " Prune  |  " +
-				theme.BoldStyle.Render("[R]") + " Refresh  |  " +
-				theme.BoldStyle.Render("[?]") + " Help  |  " +
-				theme.BoldStyle.Render("[Q]") + " Quit"
-			content = row1 + "\n" + row2
-		} else if ctx.Width >= 160 {
-			content = theme.BoldStyle.Render("[↑ / ↓]") + " Select  |  " +
-				theme.BoldStyle.Render("[/]") + " Search  |  " +
-				theme.BoldStyle.Render("[O]") + " Sort  |  " +
-				theme.BoldStyle.Render("[V]") + " Details  |  " +
-				theme.BoldStyle.Render("[Enter/I]") + " Info  |  " +
-				theme.BoldStyle.Render("[L]") + " Logs  |  " +
-				theme.BoldStyle.Render("[E]") + " Shell  |  " +
-				theme.BoldStyle.Render("[S]") + " Start/Stop  |  " +
-				theme.BoldStyle.Render("[P]") + " Restart  |  " +
-				theme.BoldStyle.Render("[w]") + " Web  |  " +
-				theme.BoldStyle.Render("[y]") + " Copy  |  " +
-				theme.BoldStyle.Render("[K]") + " Kill  |  " +
-				theme.BoldStyle.Render("[x]") + " Remove  |  " +
-				theme.BoldStyle.Render("[C]") + " Prune  |  " +
-				theme.BoldStyle.Render("[R]") + " Refresh  |  " +
-				theme.BoldStyle.Render("[?]") + " Help  |  " +
-				theme.BoldStyle.Render("[Q]") + " Quit"
-		} else {
-			row1 := theme.BoldStyle.Render("[↑ / ↓]") + " Select  |  " +
-				theme.BoldStyle.Render("[Enter/I]") + " Info  |  " +
-				theme.BoldStyle.Render("[L]") + " Logs  |  " +
-				theme.BoldStyle.Render("[E]") + " Shell  |  " +
-				theme.BoldStyle.Render("[S]") + " Start/Stop  |  " +
-				theme.BoldStyle.Render("[P]") + " Restart  |  " +
-				theme.BoldStyle.Render("[K]") + " Kill  |  " +
-				theme.BoldStyle.Render("[x]") + " Remove"
-			row2 := theme.BoldStyle.Render("[/]") + " Search  |  " +
-				theme.BoldStyle.Render("[O]") + " Sort  |  " +
-				theme.BoldStyle.Render("[V]") + " Details  |  " +
-				theme.BoldStyle.Render("[w]") + " Web  |  " +
-				theme.BoldStyle.Render("[y]") + " Copy  |  " +
-				theme.BoldStyle.Render("[C]") + " Prune  |  " +
-				theme.BoldStyle.Render("[R]") + " Refresh  |  " +
-				theme.BoldStyle.Render("[?]") + " Help  |  " +
-				theme.BoldStyle.Render("[Q]") + " Quit"
-			content = row1 + "\n" + row2
-		}
-	} else if ctx.ActiveTab == 2 {
-		if ctx.IsFiltering {
-			content = theme.BoldStyle.Render("[Enter]") + " Apply Filter  |  " +
-				theme.BoldStyle.Render("[Esc]") + " Cancel"
-		} else if ctx.SelectedCount > 0 {
-			content = theme.BoldStyle.Render("[Space]") + " Toggle  |  " +
-				theme.BoldStyle.Render("[A]") + " Select All  |  " +
-				theme.BoldStyle.Render("[Esc]") + " Clear  |  " +
-				theme.BoldStyle.Render("[x]") + fmt.Sprintf(" Remove (%d)  |  ", ctx.SelectedCount) +
-				theme.BoldStyle.Render("[?]") + " Help  |  " +
-				theme.BoldStyle.Render("[Q]") + " Quit"
-		} else if ctx.FilterQuery != "" {
-			content = theme.BoldStyle.Render("[↑ / ↓]") + " Select  |  " +
-				theme.BoldStyle.Render("[Esc]") + " Reset Filter  |  " +
-				theme.BoldStyle.Render("[V]") + " Details  |  " +
-				theme.BoldStyle.Render("[y]") + " Copy  |  " +
-				theme.BoldStyle.Render("[x]") + " Remove  |  " +
-				theme.BoldStyle.Render("[C]") + " Prune  |  " +
-				theme.BoldStyle.Render("[R]") + " Refresh  |  " +
-				theme.BoldStyle.Render("[?]") + " Help  |  " +
-				theme.BoldStyle.Render("[Q]") + " Quit"
-		} else {
-			content = theme.BoldStyle.Render("[↑ / ↓]") + " Select  |  " +
-				theme.BoldStyle.Render("[/]") + " Search  |  " +
-				theme.BoldStyle.Render("[u]") + " Filter Unused  |  " +
-				theme.BoldStyle.Render("[V]") + " Details  |  " +
-				theme.BoldStyle.Render("[y]") + " Copy  |  " +
-				theme.BoldStyle.Render("[x]") + " Remove  |  " +
-				theme.BoldStyle.Render("[C]") + " Prune  |  " +
-				theme.BoldStyle.Render("[R]") + " Refresh  |  " +
-				theme.BoldStyle.Render("[?]") + " Help  |  " +
-				theme.BoldStyle.Render("[Q]") + " Quit"
-		}
-	} else if ctx.ActiveTab == 3 {
-		if ctx.IsFiltering {
-			content = theme.BoldStyle.Render("[Enter]") + " Apply Filter  |  " +
-				theme.BoldStyle.Render("[Esc]") + " Cancel"
-		} else if ctx.FilterQuery != "" {
-			content = theme.BoldStyle.Render("[↑ / ↓]") + " Select Stack  |  " +
-				theme.BoldStyle.Render("[Esc]") + " Reset Filter  |  " +
-				theme.BoldStyle.Render("[L]") + " Logs  |  " +
-				theme.BoldStyle.Render("[S]") + " Stop  |  " +
-				theme.BoldStyle.Render("[U]") + " Start  |  " +
-				theme.BoldStyle.Render("[P]") + " Restart  |  " +
-				theme.BoldStyle.Render("[D]") + " Down  |  " +
-				theme.BoldStyle.Render("[y]") + " Copy  |  " +
-				theme.BoldStyle.Render("[C]") + " Prune  |  " +
-				theme.BoldStyle.Render("[R]") + " Refresh  |  " +
-				theme.BoldStyle.Render("[?]") + " Help  |  " +
-				theme.BoldStyle.Render("[Q]") + " Quit"
-		} else {
-			content = theme.BoldStyle.Render("[↑ / ↓]") + " Select Stack  |  " +
-				theme.BoldStyle.Render("[/]") + " Search  |  " +
-				theme.BoldStyle.Render("[L]") + " Logs  |  " +
-				theme.BoldStyle.Render("[S]") + " Stop  |  " +
-				theme.BoldStyle.Render("[U]") + " Start  |  " +
-				theme.BoldStyle.Render("[P]") + " Restart  |  " +
-				theme.BoldStyle.Render("[D]") + " Down  |  " +
-				theme.BoldStyle.Render("[y]") + " Copy  |  " +
-				theme.BoldStyle.Render("[C]") + " Prune  |  " +
-				theme.BoldStyle.Render("[R]") + " Refresh  |  " +
-				theme.BoldStyle.Render("[?]") + " Help  |  " +
-				theme.BoldStyle.Render("[Q]") + " Quit"
-		}
-	} else if ctx.ActiveTab == 4 || ctx.ActiveTab == 5 {
-		if ctx.IsFiltering {
-			content = theme.BoldStyle.Render("[Enter]") + " Apply Filter  |  " +
-				theme.BoldStyle.Render("[Esc]") + " Cancel"
-		} else if ctx.SelectedCount > 0 {
-			content = theme.BoldStyle.Render("[Space]") + " Toggle  |  " +
-				theme.BoldStyle.Render("[A]") + " Select All  |  " +
-				theme.BoldStyle.Render("[Esc]") + " Clear  |  " +
-				theme.BoldStyle.Render("[x]") + fmt.Sprintf(" Remove (%d)  |  ", ctx.SelectedCount) +
-				theme.BoldStyle.Render("[?]") + " Help  |  " +
-				theme.BoldStyle.Render("[Q]") + " Quit"
-		} else if ctx.FilterQuery != "" {
-			content = theme.BoldStyle.Render("[↑ / ↓]") + " Select  |  " +
-				theme.BoldStyle.Render("[Enter/I]") + " Inspect  |  " +
-				theme.BoldStyle.Render("[Esc]") + " Reset Filter  |  " +
-				theme.BoldStyle.Render("[V]") + " Details  |  " +
-				theme.BoldStyle.Render("[y]") + " Copy  |  " +
-				theme.BoldStyle.Render("[x]") + " Remove  |  " +
-				theme.BoldStyle.Render("[C]") + " Prune  |  " +
-				theme.BoldStyle.Render("[R]") + " Refresh  |  " +
-				theme.BoldStyle.Render("[?]") + " Help  |  " +
-				theme.BoldStyle.Render("[Q]") + " Quit"
-		} else {
-			content = theme.BoldStyle.Render("[↑ / ↓]") + " Select  |  " +
-				theme.BoldStyle.Render("[Enter/I]") + " Inspect  |  " +
-				theme.BoldStyle.Render("[/]") + " Search  |  " +
-				theme.BoldStyle.Render("[V]") + " Details  |  " +
-				theme.BoldStyle.Render("[y]") + " Copy  |  " +
-				theme.BoldStyle.Render("[x]") + " Remove  |  " +
-				theme.BoldStyle.Render("[C]") + " Prune  |  " +
-				theme.BoldStyle.Render("[R]") + " Refresh  |  " +
-				theme.BoldStyle.Render("[?]") + " Help  |  " +
-				theme.BoldStyle.Render("[Q]") + " Quit"
-		}
-	} else if ctx.ActiveTab == 6 {
-		content = theme.BoldStyle.Render("[↑ / ↓]") + " Select Service  |  " +
-			theme.BoldStyle.Render("[s]") + " Scale  |  " +
-			theme.BoldStyle.Render("[+ / -]") + " Replicas  |  " +
-			theme.BoldStyle.Render("[L]") + " Service Logs  |  " +
-			theme.BoldStyle.Render("[y]") + " Copy  |  " +
-			theme.BoldStyle.Render("[R]") + " Refresh  |  " +
-			theme.BoldStyle.Render("[?]") + " Help  |  " +
-			theme.BoldStyle.Render("[Q]") + " Quit"
-	} else {
+	switch {
+	case ctx.ActiveModal != "":
+		content = renderModalFooter(ctx.ActiveModal, ctx.PruneConfirm)
+	case ctx.ShellActive:
+		content = renderShellFooter(ctx.ShellFocused)
+	case ctx.ActiveTab == 1:
+		content = renderDockerTabFooter(ctx)
+	case ctx.ActiveTab == 2:
+		content = renderImagesTabFooter(ctx)
+	case ctx.ActiveTab == 3:
+		content = renderComposeTabFooter(ctx)
+	case ctx.ActiveTab == 4 || ctx.ActiveTab == 5:
+		content = renderNetVolTabFooter(ctx)
+	case ctx.ActiveTab == 6:
+		content = footerJoin(
+			footerHint("↑ / ↓", "Select Service"),
+			footerHint("s", "Scale"),
+			footerHint("+ / -", "Replicas"),
+			footerHint("L", "Service Logs"),
+			footerHint("y", "Copy"),
+			footerHint("R", "Refresh"),
+			footerHint("?", "Help"),
+			footerHint("Q", "Quit"),
+		)
+	default:
 		tabRange := "1-5"
 		if ctx.SwarmVisible {
 			tabRange = "1-6"
 		}
-		content = theme.BoldStyle.Render("["+tabRange+" / Tab / ← →]") + " Tabs  |  " +
-			theme.BoldStyle.Render("[R]") + " Refresh  |  " +
-			theme.BoldStyle.Render("[?]") + " Help  |  " +
-			theme.BoldStyle.Render("[Q]") + " Quit"
+		content = footerJoin(
+			footerHint(tabRange+" / Tab / ← →", "Tabs"),
+			footerHint("R", "Refresh"),
+			footerHint("?", "Help"),
+			footerHint("Q", "Quit"),
+		)
 	}
 
 	return "\n" + theme.DimStyle.Render(strings.Repeat("─", max(ctx.Width, 70))) + "\n" +
 		theme.FooterStyle.Render(content)
+}
+
+func renderModalFooter(activeModal string, pruneConfirm int) string {
+	if spec, ok := confirmModalFooters[activeModal]; ok {
+		confirmBtn := footerHint("Y", "Confirm ("+spec.action+")")
+		if spec.danger {
+			confirmBtn = footerDangerHint("Y", "Confirm ("+spec.action+")")
+		}
+		return footerJoin(confirmBtn, footerHint("N / Esc", "Cancel"))
+	}
+
+	switch activeModal {
+	case "exec":
+		return footerJoin(footerHint("1-7 / Enter", "Select Action"), footerHint("Esc / Q", "Cancel"))
+	case "swarm_scale":
+		return footerJoin(
+			footerHint("+ / - / ↑ / ↓", "Adjust"),
+			footerHint("0-9", "Type"),
+			footerHint("Enter", "Apply"),
+			footerHint("Esc / Q", "Cancel"),
+		)
+	case "prune":
+		if pruneConfirm > 0 {
+			return footerJoin(footerHint("Y", "Confirm Prune"), footerHint("N / Esc", "Cancel"))
+		}
+		return footerJoin(footerHint("1-4", "Select Action"), footerHint("Esc / Q", "Close"))
+	case "logs":
+		return footerJoin(
+			footerHint("/", "Search"),
+			footerHint("r", "Refresh"),
+			theme.BoldStyle.Render("[y]")+"/"+theme.BoldStyle.Render("[s]")+" Safe Copy",
+			footerHint("w", "Export"),
+			footerHint("g/G", "Top/End"),
+			footerHint("↑ / ↓ / PgUp / PgDn", "Scroll"),
+			footerHint("Esc / Q", "Close"),
+		)
+	default:
+		return footerJoin(
+			footerHint("y", "Copy"),
+			footerHint("s", "Safe Copy"),
+			footerHint("w", "Export"),
+			footerHint("g/G", "Top/End"),
+			footerHint("↑ / ↓ / PgUp / PgDn", "Scroll"),
+			footerHint("Esc / Q", "Close"),
+		)
+	}
+}
+
+func renderShellFooter(focused bool) string {
+	if focused {
+		return footerJoin(
+			footerHint("Ctrl+X", "Close terminal"),
+			footerHint("Ctrl+]", "Return to container-ctl"),
+			footerHint("Ctrl+D", "Exit shell"),
+		)
+	}
+	return footerJoin(
+		footerHint("E", "Focus terminal"),
+		footerHint("Ctrl+X", "Close terminal"),
+		footerHint("Q", "Quit"),
+	)
+}
+
+func renderFilterInputFooter() string {
+	return footerJoin(footerHint("Enter", "Apply Filter"), footerHint("Esc", "Cancel"))
+}
+
+func renderBatchSelectionPrefix() []string {
+	return []string{
+		footerHint("Space", "Toggle"),
+		footerHint("A", "Select All"),
+		footerHint("Esc", "Clear"),
+	}
+}
+
+func renderDockerTabFooter(ctx FooterContext) string {
+	if ctx.IsFiltering {
+		return renderFilterInputFooter()
+	}
+	if ctx.SelectedCount > 0 {
+		row1 := footerJoin(append(renderBatchSelectionPrefix(),
+			footerHint("S", fmt.Sprintf("Start/Stop (%d)", ctx.SelectedCount)),
+			footerHint("P", fmt.Sprintf("Restart (%d)", ctx.SelectedCount)),
+		)...)
+		row2 := footerJoin(
+			footerHint("K", fmt.Sprintf("Kill (%d)", ctx.SelectedCount)),
+			footerHint("x", fmt.Sprintf("Remove (%d)", ctx.SelectedCount)),
+			footerHint("?", "Help"),
+			footerHint("Q", "Quit"),
+		)
+		return row1 + "\n" + row2
+	}
+	if ctx.Width >= 160 && ctx.FilterQuery == "" {
+		return footerJoin(
+			footerHint("↑ / ↓", "Select"),
+			footerHint("/", "Search"),
+			footerHint("O", "Sort"),
+			footerHint("V", "Details"),
+			footerHint("Enter/I", "Info"),
+			footerHint("L", "Logs"),
+			footerHint("E", "Shell"),
+			footerHint("S", "Start/Stop"),
+			footerHint("P", "Restart"),
+			footerHint("w", "Web"),
+			footerHint("y", "Copy"),
+			footerHint("K", "Kill"),
+			footerHint("x", "Remove"),
+			footerHint("C", "Prune"),
+			footerHint("R", "Refresh"),
+			footerHint("?", "Help"),
+			footerHint("Q", "Quit"),
+		)
+	}
+
+	if ctx.Width > 0 && ctx.Width < 95 && ctx.FilterQuery == "" {
+		row1 := footerJoin(
+			footerHint("↑ / ↓", "Select"),
+			footerHint("Enter/I", "Info"),
+			footerHint("L", "Logs"),
+			footerHint("E", "Shell"),
+			footerHint("S", "Start/Stop"),
+			footerHint("K", "Kill"),
+			footerHint("x", "Remove"),
+		)
+		row2 := footerJoin(
+			footerHint("/", "Search"),
+			footerHint("O", "Sort"),
+			footerHint("V", "Details"),
+			footerHint("P", "Restart"),
+			footerHint("w", "Web"),
+			footerHint("y", "Copy"),
+			footerHint("C", "Prune"),
+			footerHint("R", "Refresh"),
+			footerHint("?", "Help"),
+			footerHint("Q", "Quit"),
+		)
+		return row1 + "\n" + row2
+	}
+
+	row1Items := []string{footerHint("↑ / ↓", "Select")}
+	row2Items := []string{}
+	if ctx.FilterQuery != "" {
+		row1Items = append(row1Items, footerHint("Esc", "Clear Filter"))
+	} else {
+		row2Items = append(row2Items, footerHint("/", "Search"))
+	}
+	row1Items = append(row1Items,
+		footerHint("Enter/I", "Info"),
+		footerHint("L", "Logs"),
+		footerHint("E", "Shell"),
+		footerHint("S", "Start/Stop"),
+		footerHint("P", "Restart"),
+		footerHint("K", "Kill"),
+		footerHint("x", "Remove"),
+	)
+	row2Items = append(row2Items,
+		footerHint("O", "Sort"),
+		footerHint("V", "Details"),
+		footerHint("w", "Web"),
+		footerHint("y", "Copy"),
+		footerHint("C", "Prune"),
+		footerHint("R", "Refresh"),
+		footerHint("?", "Help"),
+		footerHint("Q", "Quit"),
+	)
+	return footerJoin(row1Items...) + "\n" + footerJoin(row2Items...)
+}
+
+func renderImagesTabFooter(ctx FooterContext) string {
+	if ctx.IsFiltering {
+		return renderFilterInputFooter()
+	}
+	if ctx.SelectedCount > 0 {
+		return footerJoin(append(renderBatchSelectionPrefix(),
+			footerHint("x", fmt.Sprintf("Remove (%d)", ctx.SelectedCount)),
+			footerHint("?", "Help"),
+			footerHint("Q", "Quit"),
+		)...)
+	}
+	items := []string{footerHint("↑ / ↓", "Select")}
+	if ctx.FilterQuery != "" {
+		items = append(items, footerHint("Esc", "Reset Filter"))
+	} else {
+		items = append(items, footerHint("/", "Search"), footerHint("u", "Filter Unused"))
+	}
+	items = append(items,
+		footerHint("V", "Details"),
+		footerHint("y", "Copy"),
+		footerHint("x", "Remove"),
+		footerHint("C", "Prune"),
+		footerHint("R", "Refresh"),
+		footerHint("?", "Help"),
+		footerHint("Q", "Quit"),
+	)
+	return footerJoin(items...)
+}
+
+func renderComposeTabFooter(ctx FooterContext) string {
+	if ctx.IsFiltering {
+		return renderFilterInputFooter()
+	}
+	searchOrReset := footerHint("/", "Search")
+	if ctx.FilterQuery != "" {
+		searchOrReset = footerHint("Esc", "Reset Filter")
+	}
+	return footerJoin(
+		footerHint("↑ / ↓", "Select Stack"),
+		searchOrReset,
+		footerHint("L", "Logs"),
+		footerHint("S", "Stop"),
+		footerHint("U", "Start"),
+		footerHint("P", "Restart"),
+		footerHint("D", "Down"),
+		footerHint("y", "Copy"),
+		footerHint("C", "Prune"),
+		footerHint("R", "Refresh"),
+		footerHint("?", "Help"),
+		footerHint("Q", "Quit"),
+	)
+}
+
+func renderNetVolTabFooter(ctx FooterContext) string {
+	if ctx.IsFiltering {
+		return renderFilterInputFooter()
+	}
+	if ctx.SelectedCount > 0 {
+		return footerJoin(append(renderBatchSelectionPrefix(),
+			footerHint("x", fmt.Sprintf("Remove (%d)", ctx.SelectedCount)),
+			footerHint("?", "Help"),
+			footerHint("Q", "Quit"),
+		)...)
+	}
+	searchOrReset := footerHint("/", "Search")
+	if ctx.FilterQuery != "" {
+		searchOrReset = footerHint("Esc", "Reset Filter")
+	}
+	return footerJoin(
+		footerHint("↑ / ↓", "Select"),
+		footerHint("Enter/I", "Inspect"),
+		searchOrReset,
+		footerHint("V", "Details"),
+		footerHint("y", "Copy"),
+		footerHint("x", "Remove"),
+		footerHint("C", "Prune"),
+		footerHint("R", "Refresh"),
+		footerHint("?", "Help"),
+		footerHint("Q", "Quit"),
+	)
 }

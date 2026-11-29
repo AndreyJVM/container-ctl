@@ -129,6 +129,19 @@ func SetBrowserOpenerForTesting(fn func(url string) bool) func() {
 	}
 }
 
+// SetBrowserCommandStarterForTesting overrides the OS command starter used by defaultBrowserOpener.
+func SetBrowserCommandStarterForTesting(fn func(name string, args ...string) error) func() {
+	browserOpenerMu.Lock()
+	prev := browserCommandStarter
+	browserCommandStarter = fn
+	browserOpenerMu.Unlock()
+	return func() {
+		browserOpenerMu.Lock()
+		browserCommandStarter = prev
+		browserOpenerMu.Unlock()
+	}
+}
+
 const (
 	// ModalNone indicates no modal is active.
 	ModalNone ModalType = ""

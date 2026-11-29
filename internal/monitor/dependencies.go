@@ -528,21 +528,7 @@ func AnalyzeNetworkBatchRemoval(targets []DockerNetwork, snap ResourceSnapshot) 
 		}
 
 		attached := networkContainerNames(net, snap.Containers)
-		for _, cname := range attached {
-			if _, ok := seenContainers[cname]; ok {
-				continue
-			}
-			seenContainers[cname] = struct{}{}
-			if c, found := findContainerByNameOrID(cname, snap.Containers); found {
-				if strings.EqualFold(c.State, "running") {
-					runningRefs = append(runningRefs, c.Name)
-				} else {
-					stoppedRefs = append(stoppedRefs, c.Name)
-				}
-			} else {
-				unknownRefs = append(unknownRefs, cname)
-			}
-		}
+		classifyContainerRefs(attached, snap.Containers, seenContainers, &runningRefs, &stoppedRefs, &unknownRefs)
 		if net.Containers > len(attached) {
 			fallbackCount += net.Containers - len(attached)
 		}
@@ -637,21 +623,7 @@ func AnalyzeVolumeBatchRemoval(targets []DockerVolume, snap ResourceSnapshot) De
 		}
 
 		attached := volumeContainerNames(vol, snap.Containers)
-		for _, cname := range attached {
-			if _, ok := seenContainers[cname]; ok {
-				continue
-			}
-			seenContainers[cname] = struct{}{}
-			if c, found := findContainerByNameOrID(cname, snap.Containers); found {
-				if strings.EqualFold(c.State, "running") {
-					runningRefs = append(runningRefs, c.Name)
-				} else {
-					stoppedRefs = append(stoppedRefs, c.Name)
-				}
-			} else {
-				unknownRefs = append(unknownRefs, cname)
-			}
-		}
+		classifyContainerRefs(attached, snap.Containers, seenContainers, &runningRefs, &stoppedRefs, &unknownRefs)
 
 		if vol.RefCount > len(attached) {
 			fallbackRefs += vol.RefCount - len(attached)
@@ -1030,12 +1002,17 @@ func containerDisplayName(c ContainerItem) string {
 	return c.ID
 }
 
-func imageDisplayName(img DockerImage) string {
-	repo := strings.TrimSpace(img.Repository)
-	tag := strings.TrimSpace(img.Tag)
+func cleanImageRepoTag(img DockerImage) (repo, tag string) {
+	repo = strings.TrimSpace(img.Repository)
+	tag = strings.TrimSpace(img.Tag)
 	if idx := strings.Index(tag, " (+"); idx != -1 {
 		tag = tag[:idx]
 	}
+	return repo, tag
+}
+
+func imageDisplayName(img DockerImage) string {
+	repo, tag := cleanImageRepoTag(img)
 	if repo == "" || repo == "<none>" {
 		return img.ID
 	}
@@ -1072,11 +1049,7 @@ func containerUsesImage(c ContainerItem, img DockerImage) bool {
 			return true
 		}
 	}
-	repo := strings.TrimSpace(img.Repository)
-	tag := strings.TrimSpace(img.Tag)
-	if idx := strings.Index(tag, " (+"); idx != -1 {
-		tag = tag[:idx]
-	}
+	repo, tag := cleanImageRepoTag(img)
 	if repo != "" && repo != "<none>" {
 		if tag != "" && tag != "<none>" && cImg == repo+":"+tag {
 			return true
@@ -1098,6 +1071,35 @@ func serviceUsesImage(svc SwarmService, img DockerImage) bool {
 		sImg = sImg[:at]
 	}
 	return containerUsesImage(ContainerItem{Image: sImg}, img)
+}
+
+func classifyContainerRefs(refs []string, containers []ContainerItem, seen map[string]struct{}, running, stopped, unknown *[]string) {
+	for _, cname := range refs {
+		if _, ok := seen[cname]; ok {
+			continue
+		}
+		seen[cname] = struct{}{}
+		if c, found := findContainerByNameOrID(cname, containers); found {
+			if strings.EqualFold(c.State, "running") {
+				*running = append(*running, c.Name)
+			} else {
+				*stopped = append(*stopped, c.Name)
+			}
+		} else {
+			*unknown = append(*unknown, cname)
+		}
+	}
+}
+
+func addUniqueName(seen map[string]struct{}, names *[]string, name string) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return
+	}
+	if _, ok := seen[name]; !ok {
+		seen[name] = struct{}{}
+		*names = append(*names, name)
+	}
 }
 
 func networkHasContainer(net DockerNetwork, c ContainerItem) bool {
@@ -1123,31 +1125,21 @@ func networkHasContainer(net DockerNetwork, c ContainerItem) bool {
 func networkContainerNames(net DockerNetwork, containers []ContainerItem) []string {
 	seen := make(map[string]struct{})
 	var names []string
-	add := func(name string) {
-		name = strings.TrimSpace(name)
-		if name == "" {
-			return
-		}
-		if _, ok := seen[name]; !ok {
-			seen[name] = struct{}{}
-			names = append(names, name)
-		}
-	}
 
 	for _, cd := range net.ContainerDetails {
 		if cd.Name != "" {
-			add(cd.Name)
+			addUniqueName(seen, &names, cd.Name)
 		} else {
-			add(cd.ID)
+			addUniqueName(seen, &names, cd.ID)
 		}
 	}
 	for _, cc := range net.ConnectedContainers {
-		add(stripParenSuffix(cc))
+		addUniqueName(seen, &names, stripParenSuffix(cc))
 	}
 	for _, c := range containers {
 		for _, n := range splitCommaTrimmed(c.NetworkName) {
 			if n == net.Name {
-				add(containerDisplayName(c))
+				addUniqueName(seen, &names, containerDisplayName(c))
 				break
 			}
 		}
@@ -1181,27 +1173,17 @@ func volumeHasContainer(vol DockerVolume, c ContainerItem) bool {
 func volumeContainerNames(vol DockerVolume, containers []ContainerItem) []string {
 	seen := make(map[string]struct{})
 	var names []string
-	add := func(name string) {
-		name = strings.TrimSpace(name)
-		if name == "" {
-			return
-		}
-		if _, ok := seen[name]; !ok {
-			seen[name] = struct{}{}
-			names = append(names, name)
-		}
-	}
 
 	for _, cname := range vol.Containers {
-		add(cname)
+		addUniqueName(seen, &names, cname)
 	}
 	for _, cm := range vol.ContainerMounts {
 		if idx := strings.IndexByte(cm, ':'); idx != -1 {
-			add(cm[:idx])
+			addUniqueName(seen, &names, cm[:idx])
 		}
 	}
 	for _, matched := range MatchContainersForVolume(vol.Name, containers) {
-		add(matched)
+		addUniqueName(seen, &names, matched)
 	}
 	sort.Strings(names)
 	return names

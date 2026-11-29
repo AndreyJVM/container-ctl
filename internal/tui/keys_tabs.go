@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -18,20 +20,35 @@ import (
 // -----------------------------------------------------------------------------
 
 var (
-	browserOpenerMu sync.RWMutex
-	browserOpener   = defaultBrowserOpener
+	browserOpenerMu       sync.RWMutex
+	browserOpener         = defaultBrowserOpener
+	browserCommandStarter = defaultBrowserCommandStarter
 )
+
+func defaultBrowserCommandStarter(name string, args ...string) error {
+	// Never spawn desktop browser helpers inside `go test` binaries unless explicitly stubbed.
+	if flag.Lookup("test.v") != nil {
+		return errors.New("browser launch disabled under go test")
+	}
+	cmd := exec.Command(name, args...)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
+}
 
 func defaultBrowserOpener(url string) bool {
 	if os.Getenv("CI") != "" {
 		return false
 	}
-	cmd := exec.Command("xdg-open", url)
-	if err := cmd.Start(); err == nil {
-		go func() { _ = cmd.Wait() }()
-		return true
+	browserOpenerMu.RLock()
+	starter := browserCommandStarter
+	browserOpenerMu.RUnlock()
+	if starter == nil {
+		return false
 	}
-	return false
+	return starter("xdg-open", url) == nil
 }
 
 func openBrowser(url string) bool {

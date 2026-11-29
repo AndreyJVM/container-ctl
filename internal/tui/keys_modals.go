@@ -351,36 +351,11 @@ func (m Model) handleLogsModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.closeModal()
 		return m, nil
 
-	case "up", "k":
-		if m.logsScroll > 0 {
-			m.logsScroll--
+	case "up", "k", "down", "j", "pgup", "pgdown", "g", "home", "G", "end":
+		if nextScroll, handled := applyModalScrollKey(msg.String(), m.logsScroll, m.countFilteredLogs()); handled {
+			m.logsScroll = nextScroll
+			return m, nil
 		}
-		return m, nil
-
-	case "down", "j":
-		total := m.countFilteredLogs()
-		if m.logsScroll < total-10 {
-			m.logsScroll++
-		}
-		return m, nil
-
-	case "pgup":
-		m.logsScroll = max(0, m.logsScroll-10)
-		return m, nil
-
-	case "pgdown":
-		total := m.countFilteredLogs()
-		m.logsScroll = min(max(0, total-10), m.logsScroll+10)
-		return m, nil
-
-	case "g", "home":
-		m.logsScroll = 0
-		return m, nil
-
-	case "G", "end":
-		total := m.countFilteredLogs()
-		m.logsScroll = max(0, total-18)
-		return m, nil
 
 	case "y", "Y", "s", "S":
 		linesToCopy := m.filteredLogLines()
@@ -407,10 +382,7 @@ func (m Model) handleLogsModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		_, res := components.SanitizeLines(linesToExport, components.DefaultAISafeOptions())
-		safeTarget := components.SanitizeText(m.logsTargetName, components.DefaultAISafeOptions()).Text
-		if safeTarget == "" {
-			safeTarget = m.logsTargetID
-		}
+		safeTarget := sanitizeExportTarget(m.logsTargetName, m.logsTargetID, "logs")
 		m.showToast("Exporting sanitized logs...")
 		return m, actions.ExportSanitized(safeTarget, "logs", res.Text, res.Summary())
 
@@ -430,21 +402,50 @@ func (m Model) handleLogsModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func applyModalScrollKey(key string, scroll, total int) (int, bool) {
+	switch key {
+	case "up", "k":
+		if scroll > 0 {
+			return scroll - 1, true
+		}
+		return scroll, true
+	case "down", "j":
+		if scroll < total-10 {
+			return scroll + 1, true
+		}
+		return scroll, true
+	case "pgup":
+		return max(0, scroll-10), true
+	case "pgdown":
+		return min(max(0, total-10), scroll+10), true
+	case "g", "home":
+		return 0, true
+	case "G", "end":
+		return max(0, total-18), true
+	default:
+		return scroll, false
+	}
+}
+
+func sanitizeExportTarget(fallbacks ...string) string {
+	opts := components.DefaultAISafeOptions()
+	for _, raw := range fallbacks {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		if safe := components.SanitizeText(raw, opts).Text; safe != "" {
+			return safe
+		}
+		return raw
+	}
+	return ""
+}
+
 func (m Model) filteredLogLines() []string {
 	if len(m.logsLines) == 0 {
 		return nil
 	}
-	if strings.TrimSpace(m.logsFilterQuery) == "" {
-		return m.logsLines
-	}
-	lm := m.getLogsMatcher()
-	var filtered []string
-	for _, l := range m.logsLines {
-		if lm.Match(l) {
-			filtered = append(filtered, l)
-		}
-	}
-	return filtered
+	return modals.FilterLogsWithMatcher(m.logsLines, m.getLogsMatcher())
 }
 
 func (m Model) sanitizedInspectPayload() (string, int, components.SanitizeResult) {
@@ -464,17 +465,7 @@ func (m Model) sanitizedInspectPayload() (string, int, components.SanitizeResult
 	}
 	sanitizedLines, res := components.SanitizeLines(plainLines, components.DefaultAISafeOptions())
 
-	target := m.inspectTarget.Name
-	if target == "" {
-		target = m.inspectCopyID
-	}
-	if target == "" {
-		target = m.inspectCustomTitle
-	}
-	if target == "" {
-		target = "inspect"
-	}
-	safeTarget := components.SanitizeText(target, components.DefaultAISafeOptions()).Text
+	safeTarget := sanitizeExportTarget(m.inspectTarget.Name, m.inspectCopyID, m.inspectCustomTitle, "inspect")
 	return safeTarget, len(sanitizedLines), res
 }
 
@@ -484,36 +475,11 @@ func (m Model) handleInspectModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.closeModal()
 		return m, nil
 
-	case "up", "k":
-		if m.inspectScroll > 0 {
-			m.inspectScroll--
+	case "up", "k", "down", "j", "pgup", "pgdown", "g", "home", "G", "end":
+		if nextScroll, handled := applyModalScrollKey(msg.String(), m.inspectScroll, m.countInspectLines()); handled {
+			m.inspectScroll = nextScroll
+			return m, nil
 		}
-		return m, nil
-
-	case "down", "j":
-		total := m.countInspectLines()
-		if m.inspectScroll < total-10 {
-			m.inspectScroll++
-		}
-		return m, nil
-
-	case "pgup":
-		m.inspectScroll = max(0, m.inspectScroll-10)
-		return m, nil
-
-	case "pgdown":
-		total := m.countInspectLines()
-		m.inspectScroll = min(max(0, total-10), m.inspectScroll+10)
-		return m, nil
-
-	case "g", "home":
-		m.inspectScroll = 0
-		return m, nil
-
-	case "G", "end":
-		total := m.countInspectLines()
-		m.inspectScroll = max(0, total-18)
-		return m, nil
 
 	case "y", "Y":
 		targetToCopy := m.inspectCopyID

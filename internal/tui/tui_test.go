@@ -3,6 +3,8 @@ package tui
 import (
 	"bytes"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os/exec"
 	"strings"
 	"testing"
@@ -848,8 +850,50 @@ func TestMessages_Constructors(t *testing.T) {
 }
 
 func TestBrowserOpener_Default(t *testing.T) {
-	// defaultBrowserOpener executes without panic
-	_ = defaultBrowserOpener("http://localhost:8080")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	// Under `go test`, the default starter refuses to spawn xdg-open even when CI is unset.
+	t.Setenv("CI", "")
+	if defaultBrowserOpener(srv.URL) {
+		t.Fatalf("expected defaultBrowserOpener to refuse real browser launch during go test")
+	}
+
+	var gotCmd string
+	var gotArgs []string
+	var starterErr error
+	cleanup := SetBrowserCommandStarterForTesting(func(name string, args ...string) error {
+		gotCmd = name
+		gotArgs = append([]string(nil), args...)
+		return starterErr
+	})
+	defer cleanup()
+
+	// CI=1 suppresses browser invocation.
+	t.Setenv("CI", "1")
+	if defaultBrowserOpener(srv.URL) {
+		t.Fatalf("expected defaultBrowserOpener to return false when CI is set")
+	}
+	if gotCmd != "" {
+		t.Fatalf("expected no command invocation when CI is set, got %q", gotCmd)
+	}
+
+	// Empty CI invokes xdg-open via the injected starter and reports success.
+	t.Setenv("CI", "")
+	if !defaultBrowserOpener(srv.URL) {
+		t.Fatalf("expected defaultBrowserOpener to return true on starter success")
+	}
+	if gotCmd != "xdg-open" || len(gotArgs) != 1 || gotArgs[0] != srv.URL {
+		t.Fatalf("unexpected starter invocation: cmd=%q args=%v", gotCmd, gotArgs)
+	}
+
+	// Starter errors return false cleanly.
+	starterErr = errors.New("xdg-open unavailable")
+	if defaultBrowserOpener(srv.URL) {
+		t.Fatalf("expected defaultBrowserOpener to return false on starter error")
+	}
 }
 
 func TestTickCmd_DefaultDuration(t *testing.T) {

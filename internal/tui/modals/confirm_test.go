@@ -251,8 +251,26 @@ func TestRenderModalsWithImpact(t *testing.T) {
 			RunningCount: 1,
 			Notes:        []string{"Mounted by running container(s) (1): db"},
 		})
-		if !strings.Contains(volView, "Force removal (-f) will be applied") || !strings.Contains(volView, "Mounted by running container(s) (1): db") {
-			t.Errorf("expected promoted volume warning + note, got:\n%s", volView)
+		if !strings.Contains(volView, "Force removal (-f) will be applied") || !strings.Contains(volView, "Mounted by running container(s) (1): db") || !strings.Contains(volView, "[HIGH RISK]") {
+			t.Errorf("expected promoted volume warning + HIGH RISK badge + note, got:\n%s", volView)
+		}
+	})
+
+	t.Run("risk level badges render for medium and low summaries", func(t *testing.T) {
+		med := RenderRemoveContainerWithImpact("api", "c1", monitor.DependencySummary{
+			Risk:  monitor.RiskMedium,
+			Notes: []string{"Warning: Shared volume attached"},
+		})
+		if !strings.Contains(med, "[MEDIUM]") || !strings.Contains(med, "Warning:") {
+			t.Errorf("expected [MEDIUM] badge and Warning note, got:\n%s", med)
+		}
+
+		low := RenderRemoveNetworkWithImpact("unused-net", "n1", 0, monitor.DependencySummary{
+			Risk:  monitor.RiskLow,
+			Notes: []string{"Protected: Not in use"},
+		})
+		if !strings.Contains(low, "[LOW]") || !strings.Contains(low, "Protected:") {
+			t.Errorf("expected [LOW] badge and Protected note, got:\n%s", low)
 		}
 	})
 }

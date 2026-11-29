@@ -1,6 +1,7 @@
 package components
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 )
@@ -28,6 +29,29 @@ func Truncate(str string, maxLen int) string {
 		return string(runes[:maxLen])
 	}
 	return string(runes[:maxLen-3]) + "..."
+}
+
+// BoundedSlice returns up to limit items and the number of omitted trailing items.
+func BoundedSlice[T any](items []T, limit int) (shown []T, remaining int) {
+	if len(items) == 0 || limit <= 0 {
+		return nil, len(items)
+	}
+	if len(items) <= limit {
+		return items, 0
+	}
+	return items[:limit], len(items) - limit
+}
+
+// FormatBoundedList joins up to limit items with ", " and appends ", ... (+N more)" when truncated.
+func FormatBoundedList(items []string, limit int) string {
+	shown, remaining := BoundedSlice(items, limit)
+	if len(shown) == 0 {
+		return ""
+	}
+	if remaining == 0 {
+		return strings.Join(shown, ", ")
+	}
+	return fmt.Sprintf("%s, ... (+%d more)", strings.Join(shown, ", "), remaining)
 }
 
 // PadRight pads string with spaces on the right up to width runes.

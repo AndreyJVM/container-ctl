@@ -90,14 +90,10 @@ func BuildInspectLines(d monitor.ContainerDetail) []string {
 
 	if findings := monitor.DiagnoseContainerDetail(d); len(findings) > 0 {
 		lines = append(lines, "")
-		lines = append(lines, theme.BoldStyle.Render("Diagnostics:"))
+		lines = append(lines, theme.BoldStyle.Render("Diagnostics:")+" "+theme.DimStyle.Render(fmt.Sprintf("(%d)", len(findings))))
 		for _, f := range findings {
 			badge := formatInspectDiagnosticBadge(f.Severity)
-			msg := f.Summary
-			if f.Hint != "" {
-				msg = f.Summary + " — " + f.Hint
-			}
-			lines = append(lines, fmt.Sprintf(" • %s %s", badge, components.Truncate(msg, 78)))
+			lines = append(lines, "  • "+formatInspectDiagnosticLine(badge, f))
 		}
 	}
 
@@ -105,7 +101,7 @@ func BuildInspectLines(d monitor.ContainerDetail) []string {
 		lines = append(lines, "")
 		lines = append(lines, theme.BoldStyle.Render("Mounts:"))
 		for _, mnt := range d.Mounts {
-			lines = append(lines, fmt.Sprintf(" • %s", components.MaskSensitiveText(mnt)))
+			lines = append(lines, fmt.Sprintf("  • %s", components.MaskSensitiveText(mnt)))
 		}
 	}
 
@@ -113,11 +109,25 @@ func BuildInspectLines(d monitor.ContainerDetail) []string {
 		lines = append(lines, "")
 		lines = append(lines, theme.BoldStyle.Render("Environment:"))
 		for _, e := range d.Env {
-			lines = append(lines, fmt.Sprintf(" • %s", components.Truncate(MaskEnvVar(e), 76)))
+			lines = append(lines, fmt.Sprintf("  • %s", components.Truncate(MaskEnvVar(e), 76)))
 		}
 	}
 
 	return lines
+}
+
+func formatInspectDiagnosticLine(badge string, f monitor.DiagnosticFinding) string {
+	const maxContentRunes = 76
+	if f.Hint == "" {
+		return fmt.Sprintf("%s %s", badge, components.Truncate(f.Summary, maxContentRunes))
+	}
+	summaryRunes := len([]rune(f.Summary))
+	if summaryRunes >= maxContentRunes-4 {
+		return fmt.Sprintf("%s %s", badge, components.Truncate(f.Summary, maxContentRunes))
+	}
+	remaining := maxContentRunes - summaryRunes
+	hintPart := components.Truncate(" — "+f.Hint, remaining)
+	return fmt.Sprintf("%s %s%s", badge, f.Summary, theme.DimStyle.Render(hintPart))
 }
 
 func formatInspectDiagnosticBadge(sev monitor.DiagnosticSeverity) string {
@@ -365,7 +375,7 @@ func RenderInspectLines(title string, lines []string, scrollOpts ...int) string 
 		for i := start; i < end; i++ {
 			s.WriteString("  " + lines[i] + "\n")
 		}
-		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render(fmt.Sprintf("[Lines %d-%d of %d] (scroll ↑/↓/PgUp/PgDn, [y] Copy ID, [s] Safe copy, [w] Export)", start+1, end, len(lines)))))
+		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render(fmt.Sprintf("[Lines %d-%d of %d]  •  ↑/↓/PgUp/PgDn Scroll  •  [y] Copy ID  •  [s] Safe copy  •  [w] Export", start+1, end, len(lines)))))
 	}
 
 	return theme.BoxStyle.Render(s.String())

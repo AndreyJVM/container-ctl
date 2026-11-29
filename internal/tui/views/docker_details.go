@@ -254,19 +254,9 @@ func renderContainerDetailsCard(ctx *DockerContext, s *strings.Builder) {
 	} else if len(portItems) == 1 {
 		s.WriteString(renderDetailRow("Ports:", theme.CyanStyle.Render(portItems[0])))
 	} else {
-		const maxPorts = 3
-		for idx, port := range portItems {
-			if idx >= maxPorts {
-				remaining := len(portItems) - maxPorts
-				s.WriteString(renderDetailRow("", theme.DimStyle.Render(fmt.Sprintf("... (+%d more)", remaining))))
-				break
-			}
-			label := ""
-			if idx == 0 {
-				label = "Ports:"
-			}
-			s.WriteString(renderDetailRow(label, theme.CyanStyle.Render("• ")+theme.CyanStyle.Render(port)))
-		}
+		renderBoundedDetailRows(s, "Ports:", portItems, 3, func(port string) string {
+			return theme.CyanStyle.Render("• ") + theme.CyanStyle.Render(port)
+		})
 	}
 	urls := ExtractPortURLs(sel.Ports)
 	if len(urls) > 0 {
@@ -277,19 +267,9 @@ func renderContainerDetailsCard(ctx *DockerContext, s *strings.Builder) {
 	if len(sel.Mounts) == 0 {
 		s.WriteString(renderDetailRow("Volumes / Mounts:", theme.DimStyle.Render("none")))
 	} else {
-		const maxMounts = 3
-		for idx, mnt := range sel.Mounts {
-			if idx >= maxMounts {
-				remaining := len(sel.Mounts) - maxMounts
-				s.WriteString(renderDetailRow("", theme.DimStyle.Render(fmt.Sprintf("... (+%d more)", remaining))))
-				break
-			}
-			label := ""
-			if idx == 0 {
-				label = "Volumes / Mounts:"
-			}
-			s.WriteString(renderDetailRow(label, theme.YellowStyle.Render("• ")+components.MaskSensitiveText(mnt)))
-		}
+		renderBoundedDetailRows(s, "Volumes / Mounts:", sel.Mounts, 3, func(mnt string) string {
+			return theme.YellowStyle.Render("• ") + components.MaskSensitiveText(mnt)
+		})
 	}
 
 	// 6. Last Error Snippet or I/O Metrics
@@ -334,26 +314,52 @@ func renderContainerDetailsCard(ctx *DockerContext, s *strings.Builder) {
 	if findings := monitor.DiagnoseContainer(sel); len(findings) > 0 {
 		maxLen := max(20, cardWidth-detailColWidth-8)
 		const maxDetailDiagnostics = 2
-		shown := min(len(findings), maxDetailDiagnostics)
-		for idx := 0; idx < shown; idx++ {
-			f := findings[idx]
+		shown, remaining := components.BoundedSlice(findings, maxDetailDiagnostics)
+		for idx, f := range shown {
 			label := ""
 			if idx == 0 {
 				label = "Diagnostics:"
 			}
-			text := f.Summary
+			hint := ""
 			if len(findings) == 1 && f.Hint != "" {
-				text = f.Summary + " — " + f.Hint
+				hint = " — " + f.Hint
 			}
-			if idx == shown-1 && len(findings) > maxDetailDiagnostics {
-				text = fmt.Sprintf("%s (+%d more)", text, len(findings)-maxDetailDiagnostics)
+			more := ""
+			if idx == len(shown)-1 && remaining > 0 {
+				more = fmt.Sprintf(" (+%d more)", remaining)
 			}
-			text = components.Truncate(text, maxLen)
-			s.WriteString(renderDetailRow(label, styleDiagnosticSummary(f.Severity, text)))
+			s.WriteString(renderDetailRow(label, renderDiagnosticDetailLine(f.Severity, f.Summary, hint+more, maxLen)))
 		}
 	}
 
 	s.WriteString("  " + theme.CyanStyle.Render("└"+strings.Repeat("─", cardWidth-2)+"┘") + "\n")
+}
+
+func renderBoundedDetailRows(s *strings.Builder, label string, items []string, limit int, formatItem func(string) string) {
+	shown, remaining := components.BoundedSlice(items, limit)
+	for idx, item := range shown {
+		rowLabel := ""
+		if idx == 0 {
+			rowLabel = label
+		}
+		s.WriteString(renderDetailRow(rowLabel, formatItem(item)))
+	}
+	if remaining > 0 {
+		s.WriteString(renderDetailRow("", theme.DimStyle.Render(fmt.Sprintf("... (+%d more)", remaining))))
+	}
+}
+
+func renderDiagnosticDetailLine(sev monitor.DiagnosticSeverity, summary, suffix string, maxLen int) string {
+	styledSummary := styleDiagnosticSummary(sev, components.Truncate(summary, maxLen))
+	if suffix == "" {
+		return styledSummary
+	}
+	summaryRunes := len([]rune(summary))
+	if summaryRunes >= maxLen-4 {
+		return styledSummary
+	}
+	truncatedSuffix := components.Truncate(suffix, maxLen-summaryRunes)
+	return styleDiagnosticSummary(sev, summary) + theme.DimStyle.Render(truncatedSuffix)
 }
 
 func styleDiagnosticSummary(sev monitor.DiagnosticSeverity, text string) string {

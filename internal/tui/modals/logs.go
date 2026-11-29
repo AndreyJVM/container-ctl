@@ -41,18 +41,8 @@ func RenderLogsWithMatcher(lines []string, scroll int, targetName, targetID stri
 	if lm.Match == nil {
 		lm = NewLogMatcher(filterQuery)
 	}
-	matcher, re, isRegex := lm.Match, lm.Regex, lm.IsRegex
-
-	var displayLines []string
-	if filterQuery != "" {
-		for _, l := range lines {
-			if matcher(l) {
-				displayLines = append(displayLines, l)
-			}
-		}
-	} else {
-		displayLines = lines
-	}
+	re, isRegex := lm.Regex, lm.IsRegex
+	displayLines := FilterLogsWithMatcher(lines, lm)
 
 	if isInputActive {
 		modeHint := "(regex)"
@@ -62,7 +52,7 @@ func RenderLogsWithMatcher(lines []string, scroll int, targetName, targetID stri
 		s.WriteString(fmt.Sprintf("  %s %s█  %s\n\n",
 			theme.BoldStyle.Render("Search:"),
 			theme.YellowStyle.Render(filterQuery),
-			theme.DimStyle.Render(fmt.Sprintf("%s (Enter: confirm, Esc: clear)", modeHint)),
+			theme.DimStyle.Render(fmt.Sprintf("%s  •  Enter: confirm  •  Esc: clear", modeHint)),
 		))
 	} else if filterQuery != "" {
 		modeBadge := "[regex]"
@@ -74,7 +64,7 @@ func RenderLogsWithMatcher(lines []string, scroll int, targetName, targetID stri
 			theme.CyanStyle.Render(filterQuery),
 			theme.DimStyle.Render(modeBadge),
 			len(displayLines),
-			theme.DimStyle.Render("[/] to edit, [Esc] to clear"),
+			theme.DimStyle.Render("[/] edit  •  [Esc] clear"),
 		))
 	}
 
@@ -99,9 +89,9 @@ func RenderLogsWithMatcher(lines []string, scroll int, targetName, targetID stri
 	}
 
 	if filterQuery != "" {
-		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render(fmt.Sprintf("[Lines %d-%d of %d matches (total %d lines)] ([y/s] AI-safe copy, [w] Export)", start+1, end, len(displayLines), len(lines)))))
+		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render(fmt.Sprintf("[Lines %d-%d of %d matches (%d total)]  •  [y/s] Safe copy  •  [w] Export  •  [/] Search", start+1, end, len(displayLines), len(lines)))))
 	} else {
-		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render(fmt.Sprintf("[Lines %d-%d of %d] (scroll ↑/↓/PgUp/PgDn, [/] Search, [y/s] Safe copy, [w] Export, [q] Close)", start+1, end, len(lines)))))
+		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render(fmt.Sprintf("[Lines %d-%d of %d]  •  ↑/↓/PgUp/PgDn Scroll  •  [/] Search  •  [y/s] Safe copy  •  [w] Export  •  [q] Close", start+1, end, len(lines)))))
 	}
 
 	return theme.BoxStyle.Render(s.String())
@@ -134,6 +124,25 @@ func getLogGutterStyle(line string) lipgloss.Style {
 		return theme.YellowStyle
 	}
 	return theme.DimStyle
+}
+
+// FilterLogsWithMatcher returns log lines matching a precompiled LogMatcher.
+// When the query is empty or whitespace-only, it returns lines unchanged.
+func FilterLogsWithMatcher(lines []string, lm LogMatcher) []string {
+	if len(lines) == 0 || strings.TrimSpace(lm.Query) == "" {
+		return lines
+	}
+	matcher := lm.Match
+	if matcher == nil {
+		matcher = NewLogMatcher(lm.Query).Match
+	}
+	var filtered []string
+	for _, l := range lines {
+		if matcher(l) {
+			filtered = append(filtered, l)
+		}
+	}
+	return filtered
 }
 
 // CountMatchingLogs returns the number of log lines that match the search query (supporting regex).

@@ -5,31 +5,68 @@ import (
 	"strings"
 
 	"github.com/AndreyJVM/container-ctl/internal/monitor"
+	"github.com/AndreyJVM/container-ctl/internal/tui/components"
 	"github.com/AndreyJVM/container-ctl/internal/tui/theme"
+	"github.com/charmbracelet/lipgloss"
 )
+
+const maxConfirmBatchNames = 5
 
 func appendDependencySummary(s *strings.Builder, summary monitor.DependencySummary) {
 	if len(summary.Notes) == 0 && !summary.Protected {
 		return
 	}
 	headerStyle := theme.CyanStyle
+	riskBadge := ""
 	switch summary.Risk {
 	case monitor.RiskHigh:
 		headerStyle = theme.RedStyle
+		riskBadge = theme.RedStyle.Render("[HIGH RISK]")
 	case monitor.RiskMedium:
 		headerStyle = theme.YellowStyle
+		riskBadge = theme.YellowStyle.Render("[MEDIUM]")
 	case monitor.RiskLow:
 		headerStyle = theme.GreenStyle
+		riskBadge = theme.GreenStyle.Render("[LOW]")
 	}
 	header := headerStyle.Render("Impact & Dependencies:")
+	if riskBadge != "" {
+		header += " " + riskBadge
+	}
 	if summary.Protected {
 		header += " " + theme.RedStyle.Render("[PROTECTED]")
 	}
 	s.WriteString(fmt.Sprintf("  %s\n", header))
 	for _, note := range summary.Notes {
-		s.WriteString(fmt.Sprintf("    - %s\n", note))
+		s.WriteString(fmt.Sprintf("    %s %s\n", theme.DimStyle.Render("•"), styleDependencyNote(note)))
 	}
 	s.WriteString("\n")
+}
+
+func styleDependencyNote(note string) string {
+	switch {
+	case strings.HasPrefix(note, "Protected:"):
+		return theme.GreenStyle.Render("Protected:") + strings.TrimPrefix(note, "Protected:")
+	case strings.HasPrefix(note, "Warning:"):
+		return theme.RedStyle.Render("Warning:") + strings.TrimPrefix(note, "Warning:")
+	default:
+		return note
+	}
+}
+
+func formatBatchSelection[T any](items []T, labelFn func(T) string) string {
+	names := make([]string, len(items))
+	for i, item := range items {
+		names[i] = labelFn(item)
+	}
+	return components.FormatBoundedList(names, maxConfirmBatchNames)
+}
+
+func renderConfirmFooter(confirmStyle lipgloss.Style, actionLabel string) string {
+	return fmt.Sprintf("  %s Confirm (%s)    %s Cancel\n",
+		confirmStyle.Render("[Y]"), actionLabel,
+		theme.DimStyle.Render("[N / Esc]"),
+	)
 }
 
 // RenderComposeDown renders the compose stack down confirmation modal.
@@ -45,7 +82,7 @@ func RenderComposeDownWithImpact(target string, impact monitor.DependencySummary
 	appendDependencySummary(&s, impact)
 	s.WriteString(fmt.Sprintf("  %s %s\n\n", theme.YellowStyle.Render("Warning:"), "This will stop and remove all containers, networks, and volumes defined in the project."))
 	s.WriteString(fmt.Sprintf("  Are you sure you want to run compose down on %s?\n\n", theme.BoldStyle.Render(target)))
-	s.WriteString(fmt.Sprintf("  %s %s (Down)    %s %s\n", theme.GreenStyle.Render("[Y]"), "Confirm", theme.DimStyle.Render("[N / Esc]"), "Cancel"))
+	s.WriteString(renderConfirmFooter(theme.GreenStyle, "Down"))
 	return theme.BoxStyle.Render(s.String())
 }
 
@@ -63,7 +100,7 @@ func RenderRemoveContainerWithImpact(containerName, containerID string, impact m
 	appendDependencySummary(&s, impact)
 	s.WriteString(fmt.Sprintf("  %s %s\n\n", theme.YellowStyle.Render("Warning:"), "The container and all non-persisted state will be permanently deleted (docker rm)."))
 	s.WriteString(fmt.Sprintf("  Are you sure you want to remove container %s?\n\n", theme.BoldStyle.Render(containerName)))
-	s.WriteString(fmt.Sprintf("  %s %s (Remove)    %s %s\n", theme.RedStyle.Render("[Y]"), "Confirm", theme.DimStyle.Render("[N / Esc]"), "Cancel"))
+	s.WriteString(renderConfirmFooter(theme.RedStyle, "Remove"))
 	return theme.BoxStyle.Render(s.String())
 }
 
@@ -78,21 +115,12 @@ func RenderRemoveContainerBatchWithImpact(items []monitor.ContainerItem, impact 
 	title := fmt.Sprintf("CONFIRM REMOVAL OF %d CONTAINERS", len(items))
 	s.WriteString(theme.TitleStyle.Render(title) + "\n\n")
 
-	var names []string
-	const maxNames = 5
-	for i, c := range items {
-		if i >= maxNames {
-			names = append(names, fmt.Sprintf("... (+%d more)", len(items)-maxNames))
-			break
-		}
-		names = append(names, c.Name)
-	}
-
-	s.WriteString(fmt.Sprintf("  Selected: %s\n\n", theme.BoldStyle.Render(strings.Join(names, ", "))))
+	selected := formatBatchSelection(items, func(c monitor.ContainerItem) string { return c.Name })
+	s.WriteString(fmt.Sprintf("  Selected: %s\n\n", theme.BoldStyle.Render(selected)))
 	appendDependencySummary(&s, impact)
 	s.WriteString(fmt.Sprintf("  %s %s\n\n", theme.YellowStyle.Render("Warning:"), "All selected containers and their non-persisted state will be permanently deleted."))
 	s.WriteString(fmt.Sprintf("  Are you sure you want to remove %d container(s)?\n\n", len(items)))
-	s.WriteString(fmt.Sprintf("  %s %s (Remove All)    %s %s\n", theme.RedStyle.Render("[Y]"), "Confirm", theme.DimStyle.Render("[N / Esc]"), "Cancel"))
+	s.WriteString(renderConfirmFooter(theme.RedStyle, "Remove All"))
 	return theme.BoxStyle.Render(s.String())
 }
 
@@ -117,7 +145,7 @@ func RenderRemoveImageWithImpact(imageName, imageID string, inUse bool, impact m
 	s.WriteString(fmt.Sprintf("  Are you sure you want to remove image %s?\n\n", theme.BoldStyle.Render(imageName)))
 	s.WriteString(fmt.Sprintf("  %-18s %s\n", "ID:", imageID))
 	s.WriteString(fmt.Sprintf("  %-18s %s\n\n", "Repository:", imageName))
-	s.WriteString(fmt.Sprintf("  %s %s (Remove Image)    %s %s\n", theme.RedStyle.Render("[Y]"), "Confirm", theme.DimStyle.Render("[N / Esc]"), "Cancel"))
+	s.WriteString(renderConfirmFooter(theme.RedStyle, "Remove Image"))
 	return theme.BoxStyle.Render(s.String())
 }
 
@@ -146,7 +174,7 @@ func RenderRemoveNetworkWithImpact(networkName, networkID string, containersCoun
 		label = fmt.Sprintf("%s (%s)", networkName, networkID)
 	}
 	s.WriteString(fmt.Sprintf("  Are you sure you want to remove network %s?\n\n", theme.BoldStyle.Render(label)))
-	s.WriteString(fmt.Sprintf("  %s %s (Remove Network)    %s %s\n", theme.RedStyle.Render("[Y]"), "Confirm", theme.DimStyle.Render("[N / Esc]"), "Cancel"))
+	s.WriteString(renderConfirmFooter(theme.RedStyle, "Remove Network"))
 	return theme.BoxStyle.Render(s.String())
 }
 
@@ -169,7 +197,7 @@ func RenderRemoveVolumeWithImpact(volumeName string, inUse bool, impact monitor.
 
 	appendDependencySummary(&s, impact)
 	s.WriteString(fmt.Sprintf("  Are you sure you want to remove volume %s?\n\n", theme.BoldStyle.Render(volumeName)))
-	s.WriteString(fmt.Sprintf("  %s %s (Remove Volume)    %s %s\n", theme.RedStyle.Render("[Y]"), "Confirm", theme.DimStyle.Render("[N / Esc]"), "Cancel"))
+	s.WriteString(renderConfirmFooter(theme.RedStyle, "Remove Volume"))
 	return theme.BoxStyle.Render(s.String())
 }
 
@@ -184,23 +212,17 @@ func RenderRemoveImageBatchWithImpact(items []monitor.DockerImage, anyInUse bool
 	title := fmt.Sprintf("CONFIRM REMOVAL OF %d IMAGES", len(items))
 	s.WriteString(theme.TitleStyle.Render(title) + "\n\n")
 
-	var names []string
-	const maxNames = 5
-	for i, img := range items {
-		if i >= maxNames {
-			names = append(names, fmt.Sprintf("... (+%d more)", len(items)-maxNames))
-			break
-		}
+	selected := formatBatchSelection(items, func(img monitor.DockerImage) string {
 		repo := img.Repository
 		if repo == "" || repo == "<none>" {
-			repo = img.ID
-		} else if img.Tag != "" && img.Tag != "<none>" {
-			repo = fmt.Sprintf("%s:%s", repo, img.Tag)
+			return img.ID
 		}
-		names = append(names, repo)
-	}
-
-	s.WriteString(fmt.Sprintf("  Selected: %s\n\n", theme.BoldStyle.Render(strings.Join(names, ", "))))
+		if img.Tag != "" && img.Tag != "<none>" {
+			return fmt.Sprintf("%s:%s", repo, img.Tag)
+		}
+		return repo
+	})
+	s.WriteString(fmt.Sprintf("  Selected: %s\n\n", theme.BoldStyle.Render(selected)))
 	effectiveInUse := anyInUse || impact.RunningCount > 0 || impact.StoppedCount > 0 || impact.Protected
 	if effectiveInUse {
 		s.WriteString(fmt.Sprintf("  %s %s\n\n", theme.RedStyle.Render("Warning:"), "Some images are currently referenced by containers. Force removal (-f) will be applied."))
@@ -209,7 +231,7 @@ func RenderRemoveImageBatchWithImpact(items []monitor.DockerImage, anyInUse bool
 	}
 	appendDependencySummary(&s, impact)
 	s.WriteString(fmt.Sprintf("  Are you sure you want to remove %d image(s)?\n\n", len(items)))
-	s.WriteString(fmt.Sprintf("  %s %s (Remove All)    %s %s\n", theme.RedStyle.Render("[Y]"), "Confirm", theme.DimStyle.Render("[N / Esc]"), "Cancel"))
+	s.WriteString(renderConfirmFooter(theme.RedStyle, "Remove All"))
 	return theme.BoxStyle.Render(s.String())
 }
 
@@ -224,17 +246,8 @@ func RenderRemoveNetworkBatchWithImpact(items []monitor.DockerNetwork, totalCont
 	title := fmt.Sprintf("CONFIRM REMOVAL OF %d NETWORKS", len(items))
 	s.WriteString(theme.TitleStyle.Render(title) + "\n\n")
 
-	var names []string
-	const maxNames = 5
-	for i, net := range items {
-		if i >= maxNames {
-			names = append(names, fmt.Sprintf("... (+%d more)", len(items)-maxNames))
-			break
-		}
-		names = append(names, net.Name)
-	}
-
-	s.WriteString(fmt.Sprintf("  Selected: %s\n\n", theme.BoldStyle.Render(strings.Join(names, ", "))))
+	selected := formatBatchSelection(items, func(net monitor.DockerNetwork) string { return net.Name })
+	s.WriteString(fmt.Sprintf("  Selected: %s\n\n", theme.BoldStyle.Render(selected)))
 	effectiveCount := max(totalContainers, impact.RunningCount+impact.StoppedCount)
 	if effectiveCount > 0 {
 		s.WriteString(fmt.Sprintf("  %s %s\n\n", theme.RedStyle.Render("Warning:"), fmt.Sprintf("Selected networks are currently in use by %d container(s). Removal may fail until disconnected.", effectiveCount)))
@@ -245,7 +258,7 @@ func RenderRemoveNetworkBatchWithImpact(items []monitor.DockerNetwork, totalCont
 	}
 	appendDependencySummary(&s, impact)
 	s.WriteString(fmt.Sprintf("  Are you sure you want to remove %d network(s)?\n\n", len(items)))
-	s.WriteString(fmt.Sprintf("  %s %s (Remove All)    %s %s\n", theme.RedStyle.Render("[Y]"), "Confirm", theme.DimStyle.Render("[N / Esc]"), "Cancel"))
+	s.WriteString(renderConfirmFooter(theme.RedStyle, "Remove All"))
 	return theme.BoxStyle.Render(s.String())
 }
 
@@ -260,17 +273,8 @@ func RenderRemoveVolumeBatchWithImpact(items []monitor.DockerVolume, anyInUse bo
 	title := fmt.Sprintf("CONFIRM REMOVAL OF %d VOLUMES", len(items))
 	s.WriteString(theme.TitleStyle.Render(title) + "\n\n")
 
-	var names []string
-	const maxNames = 5
-	for i, vol := range items {
-		if i >= maxNames {
-			names = append(names, fmt.Sprintf("... (+%d more)", len(items)-maxNames))
-			break
-		}
-		names = append(names, vol.Name)
-	}
-
-	s.WriteString(fmt.Sprintf("  Selected: %s\n\n", theme.BoldStyle.Render(strings.Join(names, ", "))))
+	selected := formatBatchSelection(items, func(vol monitor.DockerVolume) string { return vol.Name })
+	s.WriteString(fmt.Sprintf("  Selected: %s\n\n", theme.BoldStyle.Render(selected)))
 	effectiveInUse := anyInUse || impact.RunningCount > 0 || impact.StoppedCount > 0
 	if effectiveInUse {
 		s.WriteString(fmt.Sprintf("  %s %s\n\n", theme.RedStyle.Render("Warning:"), "Some volumes are referenced by container(s). Force removal (-f) will be applied."))
@@ -279,6 +283,6 @@ func RenderRemoveVolumeBatchWithImpact(items []monitor.DockerVolume, anyInUse bo
 	}
 	appendDependencySummary(&s, impact)
 	s.WriteString(fmt.Sprintf("  Are you sure you want to remove %d volume(s)?\n\n", len(items)))
-	s.WriteString(fmt.Sprintf("  %s %s (Remove All)    %s %s\n", theme.RedStyle.Render("[Y]"), "Confirm", theme.DimStyle.Render("[N / Esc]"), "Cancel"))
+	s.WriteString(renderConfirmFooter(theme.RedStyle, "Remove All"))
 	return theme.BoxStyle.Render(s.String())
 }

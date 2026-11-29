@@ -472,6 +472,7 @@ func TestRenderInspect_DiagnosticsAndLimits(t *testing.T) {
 			"Memory Limit:",
 			"unlimited",
 			"Diagnostics:",
+			"(",
 			"[CRIT]",
 			"OOMKilled",
 			"Port bind failure",

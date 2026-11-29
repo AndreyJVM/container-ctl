@@ -155,3 +155,25 @@ func TestRenderLogs_MasksSensitiveTokens(t *testing.T) {
 		t.Errorf("expected redacted credential placeholders in output:\n%s", out)
 	}
 }
+
+func TestFilterLogsWithMatcher(t *testing.T) {
+	lines := []string{
+		"INFO started",
+		"WARN cache miss",
+		"ERROR db timeout",
+	}
+
+	if got := FilterLogsWithMatcher(nil, NewLogMatcher("ERR")); got != nil {
+		t.Errorf("expected nil for empty lines, got %v", got)
+	}
+	if got := FilterLogsWithMatcher(lines, NewLogMatcher("   ")); len(got) != 3 {
+		t.Errorf("expected all 3 lines for whitespace query, got %d", len(got))
+	}
+	if got := FilterLogsWithMatcher(lines, NewLogMatcher("warn|error")); len(got) != 2 {
+		t.Errorf("expected 2 lines for regex query, got %d", len(got))
+	}
+	// Falls back cleanly if caller passes zero-Match LogMatcher with Query set.
+	if got := FilterLogsWithMatcher(lines, LogMatcher{Query: "ERROR"}); len(got) != 1 || got[0] != "ERROR db timeout" {
+		t.Errorf("expected fallback match for ERROR, got %v", got)
+	}
+}
