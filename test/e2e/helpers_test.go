@@ -104,7 +104,7 @@ func createComprehensiveTestModel() tui.Model {
 	m := tui.NewModelWithOptions(
 		2*time.Second,
 		int(tui.TabDocker),
-		"v0.23.0",
+		"v0.23.1",
 		tui.WithShowSwarm(true),
 	)
 
