@@ -167,8 +167,10 @@ func TestParseTab(t *testing.T) {
 		{"volumes", 5, false},
 		{"6", 6, false},
 		{"swarm", 6, false},
+		{"7", 7, false},
+		{"lxc", 7, false},
 		{"host", 0, true},
-		{"7", 0, true},
+		{"8", 0, true},
 		{"unknown", 0, true},
 		{"", 0, true},
 	}
@@ -203,6 +205,8 @@ func TestParseTabUsesDockerFocusedTabs(t *testing.T) {
 		{input: "volumes", want: 5},
 		{input: "6", want: 6},
 		{input: "swarm", want: 6},
+		{input: "7", want: 7},
+		{input: "lxc", want: 7},
 	}
 
 	for _, tt := range tests {
@@ -220,8 +224,8 @@ func TestParseTabUsesDockerFocusedTabs(t *testing.T) {
 	if _, err := parseTab("host"); err == nil {
 		t.Fatal("expected the removed host tab name to be rejected")
 	}
-	if _, err := parseTab("7"); err == nil {
-		t.Fatal("expected tab 7 to be rejected")
+	if _, err := parseTab("8"); err == nil {
+		t.Fatal("expected tab 8 to be rejected")
 	}
 }
 
@@ -286,7 +290,7 @@ func TestValidateConfig(t *testing.T) {
 		},
 		{
 			name:    "valid boundary values",
-			cfg:     config{interval: 100 * time.Millisecond, initialTab: 6},
+			cfg:     config{interval: 100 * time.Millisecond, initialTab: 7},
 			wantErr: false,
 		},
 		{
@@ -306,7 +310,7 @@ func TestValidateConfig(t *testing.T) {
 		},
 		{
 			name:    "tab too high",
-			cfg:     config{interval: 1 * time.Second, initialTab: 7},
+			cfg:     config{interval: 1 * time.Second, initialTab: 8},
 			wantErr: true,
 		},
 	}

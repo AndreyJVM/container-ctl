@@ -483,3 +483,32 @@ func TestRenderInspect_DiagnosticsAndLimits(t *testing.T) {
 		}
 	})
 }
+
+func TestBuildLxcInspectLines(t *testing.T) {
+	c := monitor.LxcContainer{
+		Name:          "app-lxc",
+		State:         "running",
+		Type:          "container",
+		IPv4:          "10.0.3.15",
+		IPv6:          "fd42::15",
+		PID:           4321,
+		MemoryDisplay: "256.0 MB",
+		Autostart:     "yes",
+		Image:         "ubuntu/24.04",
+		Architecture:  "x86_64",
+		CreatedAt:     "2026-11-29",
+		Backend:       "incus",
+	}
+	raw := "Name: app-lxc\nDescription: API_TOKEN=super_lxc_secret_999\n"
+	lines := BuildLxcInspectLines(c, raw)
+	joined := strings.Join(lines, "\n")
+
+	for _, want := range []string{"app-lxc", "incus", "running", "10.0.3.15", "256.0 MB", "ubuntu/24.04", "LXC INFO OUTPUT"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("expected %q in BuildLxcInspectLines output:\n%s", want, joined)
+		}
+	}
+	if strings.Contains(joined, "super_lxc_secret_999") {
+		t.Errorf("expected sensitive token masked in BuildLxcInspectLines output:\n%s", joined)
+	}
+}

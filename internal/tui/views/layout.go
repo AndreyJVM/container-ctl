@@ -72,6 +72,7 @@ type FooterContext struct {
 	ShellActive   bool
 	ShellFocused  bool
 	SwarmVisible  bool
+	LxcVisible    bool
 	SelectedCount int
 }
 
@@ -128,9 +129,13 @@ func RenderFooter(ctx FooterContext) string {
 			footerHint("?", "Help"),
 			footerHint("Q", "Quit"),
 		)
+	case ctx.ActiveTab == 7:
+		content = renderLxcTabFooter(ctx)
 	default:
 		tabRange := "1-5"
-		if ctx.SwarmVisible {
+		if ctx.SwarmVisible && ctx.LxcVisible {
+			tabRange = "1-7"
+		} else if ctx.SwarmVisible || ctx.LxcVisible {
 			tabRange = "1-6"
 		}
 		content = footerJoin(
@@ -387,6 +392,28 @@ func renderNetVolTabFooter(ctx FooterContext) string {
 		footerHint("y", "Copy"),
 		footerHint("x", "Remove"),
 		footerHint("C", "Prune"),
+		footerHint("R", "Refresh"),
+		footerHint("?", "Help"),
+		footerHint("Q", "Quit"),
+	)
+}
+
+func renderLxcTabFooter(ctx FooterContext) string {
+	if ctx.IsFiltering {
+		return renderFilterInputFooter()
+	}
+	searchOrReset := footerHint("/", "Search")
+	if ctx.FilterQuery != "" {
+		searchOrReset = footerHint("Esc", "Reset Filter")
+	}
+	return footerJoin(
+		footerHint("↑ / ↓", "Select"),
+		footerHint("Enter/I", "Inspect"),
+		searchOrReset,
+		footerHint("S", "Start/Stop"),
+		footerHint("P", "Restart"),
+		footerHint("V", "Details"),
+		footerHint("y", "Copy"),
 		footerHint("R", "Refresh"),
 		footerHint("?", "Help"),
 		footerHint("Q", "Quit"),

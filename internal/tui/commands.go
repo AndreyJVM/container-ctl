@@ -218,3 +218,30 @@ func fetchVolumeInspectCmd(vol monitor.DockerVolume) tea.Cmd {
 		}
 	}
 }
+
+func startLxcContainerCmd(name string) tea.Cmd {
+	return actions.StartLxcContainer(name)
+}
+
+func stopLxcContainerCmd(name string) tea.Cmd {
+	return actions.StopLxcContainer(name)
+}
+
+func restartLxcContainerCmd(name string) tea.Cmd {
+	return actions.RestartLxcContainer(name)
+}
+
+func fetchLxcInspectCmd(c monitor.LxcContainer) tea.Cmd {
+	return func() tea.Msg {
+		rawInfo, err := monitor.GetLxcContainerInfo(c.Name)
+		if err != nil && strings.TrimSpace(rawInfo) == "" {
+			rawInfo = fmt.Sprintf("Runtime info unavailable: %v", err)
+		}
+		return inspectFetchedMsg{
+			targetID:    c.Name,
+			customTitle: fmt.Sprintf("LXC INSPECTION: %s", c.Name),
+			customLines: modals.BuildLxcInspectLines(c, rawInfo),
+			copyID:      c.Name,
+		}
+	}
+}

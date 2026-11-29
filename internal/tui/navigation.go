@@ -37,6 +37,7 @@ func (m *Model) clampCursor() {
 	m.networkCursorIdx = clamp(m.networkCursorIdx, len(m.getFilteredNetworks()))
 	m.volumeCursorIdx = clamp(m.volumeCursorIdx, len(m.getFilteredVolumes()))
 	m.swarmCursorIdx = clamp(m.swarmCursorIdx, len(m.swarm.Services))
+	m.lxcCursorIdx = clamp(m.lxcCursorIdx, len(m.getFilteredLxc()))
 }
 
 // TabIDFromModuleID maps a module ID to its legacy TabID enum.
@@ -54,6 +55,8 @@ func TabIDFromModuleID(id module.ID) (TabID, bool) {
 		return TabVolumes, true
 	case module.IDSwarm:
 		return TabSwarm, true
+	case module.IDLxc:
+		return TabLxc, true
 	default:
 		return 0, false
 	}
@@ -74,6 +77,8 @@ func ModuleIDFromTabID(tab TabID) (module.ID, bool) {
 		return module.IDVolumes, true
 	case TabSwarm:
 		return module.IDSwarm, true
+	case TabLxc:
+		return module.IDLxc, true
 	default:
 		return "", false
 	}
@@ -97,7 +102,23 @@ func (m *Model) SetShowSwarm(show bool) {
 	m.showSwarm = show
 }
 
+// IsLxcVisible returns true if the LXC tab is explicitly enabled or an LXC runtime is detected on the host.
+func (m *Model) IsLxcVisible() bool {
+	if m.registry != nil {
+		return m.registry.IsModuleVisible(module.IDLxc, m.moduleContext())
+	}
+	return m.showLxc || m.lxc.Available
+}
+
+// SetShowLxc configures whether the LXC tab is forcibly shown even when no runtime is detected.
+func (m *Model) SetShowLxc(show bool) {
+	m.showLxc = show
+}
+
 func (m *Model) maxTab() TabID {
+	if m.IsLxcVisible() {
+		return TabLxc
+	}
 	if m.IsSwarmVisible() {
 		return TabSwarm
 	}
@@ -189,6 +210,8 @@ func (m Model) activeListLength() int {
 		return len(m.getFilteredVolumes())
 	case TabSwarm:
 		return len(m.swarm.Services)
+	case TabLxc:
+		return len(m.getFilteredLxc())
 	default:
 		return 0
 	}
@@ -214,6 +237,8 @@ func (m Model) activeCursor() int {
 		return m.volumeCursorIdx
 	case TabSwarm:
 		return m.swarmCursorIdx
+	case TabLxc:
+		return m.lxcCursorIdx
 	default:
 		return 0
 	}
@@ -234,6 +259,8 @@ func (m *Model) setActiveCursor(idx int) {
 		m.volumeCursorIdx = idx
 	case TabSwarm:
 		m.swarmCursorIdx = idx
+	case TabLxc:
+		m.lxcCursorIdx = idx
 	}
 }
 
@@ -280,6 +307,10 @@ func (m Model) getFilteredNetworks() []monitor.DockerNetwork {
 
 func (m Model) getFilteredVolumes() []monitor.DockerVolume {
 	return filter.Volumes(m.volumes, m.filterQuery)
+}
+
+func (m Model) getFilteredLxc() []monitor.LxcContainer {
+	return filter.LxcContainers(m.lxc.Containers, m.filterQuery)
 }
 
 // IsOnlyUnusedImages returns true if the image list is filtered to only unused images.
@@ -329,6 +360,11 @@ func (m Model) FilteredVolumes() []monitor.DockerVolume {
 // FilteredCompose returns currently filtered compose projects.
 func (m Model) FilteredCompose() []monitor.ComposeProject {
 	return m.getFilteredCompose()
+}
+
+// FilteredLxc returns currently filtered Linux LXC containers.
+func (m Model) FilteredLxc() []monitor.LxcContainer {
+	return m.getFilteredLxc()
 }
 
 // FilterQuery returns the current filter query string.

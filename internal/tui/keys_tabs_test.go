@@ -2,6 +2,7 @@ package tui
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"fmt"
 	"os/exec"
@@ -1994,5 +1995,104 @@ func TestSwarmEmptyListSafety(t *testing.T) {
 		if updated.activeModal != "" {
 			t.Errorf("expected no modal opened for key %q on empty swarm services", k)
 		}
+	}
+}
+
+func TestLxcTabHotkeysAndView(t *testing.T) {
+	defer clipboard.TestLock()()
+	var buf bytes.Buffer
+	origWriter := clipboard.GetOutputWriter()
+	clipboard.SetOutputWriter(&buf)
+	defer func() { clipboard.SetOutputWriter(origWriter) }()
+
+	defer monitor.SetLxcGOOSForTesting(func() string { return "linux" })()
+	defer monitor.SetLxcLookPathForTesting(func(bin string) (string, error) {
+		if bin == "incus" {
+			return "/usr/bin/incus", nil
+		}
+		return "", exec.ErrNotFound
+	})()
+	defer monitor.SetLxcCommandRunnerForTesting(func(_ context.Context, _ string, args ...string) ([]byte, []byte, error) {
+		if len(args) > 0 && args[0] == "info" {
+			return []byte("Name: web-lxc\nStatus: RUNNING\n"), nil, nil
+		}
+		return []byte(""), nil, nil
+	})()
+
+	m := newFastTestModel()
+	m.activeTab = TabLxc
+	m.showLxc = true
+	m.lxc = monitor.LxcSummary{
+		Available:         true,
+		Status:            monitor.LxcStatusAvailable,
+		Backend:           monitor.LxcBackendIncus,
+		RunningContainers: 1,
+		StoppedContainers: 1,
+		Containers: []monitor.LxcContainer{
+			{Name: "web-lxc", State: "running", Type: "container", IPv4: "10.0.3.10", Backend: "incus"},
+			{Name: "db-lxc", State: "stopped", Type: "container", IPv4: "-", Backend: "incus"},
+		},
+	}
+
+	view := m.View()
+	if !strings.Contains(view, "LINUX LXC CONTAINERS (2)") || !strings.Contains(view, "web-lxc") || !strings.Contains(view, "Start/Stop") {
+		t.Errorf("unexpected LXC tab view:\n%s", view)
+	}
+
+	// Copy attach command ('y')
+	res, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y")})
+	m = res.(Model)
+	if !strings.Contains(m.actionMessage, "incus exec web-lxc -- sh") {
+		t.Errorf("expected LXC attach command copied, got: %q", m.actionMessage)
+	}
+
+	// Stop running container ('s')
+	res, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
+	m = res.(Model)
+	if cmd == nil || !strings.Contains(m.actionMessage, "Stopping LXC container web-lxc") {
+		t.Errorf("expected stop cmd and toast, got cmd=%v msg=%q", cmd != nil, m.actionMessage)
+	}
+
+	// Start stopped container ('s' on index 1)
+	m.lxcCursorIdx = 1
+	res, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
+	m = res.(Model)
+	if cmd == nil || !strings.Contains(m.actionMessage, "Starting LXC container db-lxc") {
+		t.Errorf("expected start cmd and toast, got cmd=%v msg=%q", cmd != nil, m.actionMessage)
+	}
+
+	// Restart ('p')
+	m.lxcCursorIdx = 0
+	res, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("p")})
+	m = res.(Model)
+	if cmd == nil || !strings.Contains(m.actionMessage, "Restarting LXC container web-lxc") {
+		t.Errorf("expected restart cmd and toast, got cmd=%v msg=%q", cmd != nil, m.actionMessage)
+	}
+
+	// Inspect ('i')
+	res, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("i")})
+	m = res.(Model)
+	if cmd == nil {
+		t.Fatalf("expected non-nil inspect cmd for LXC container")
+	}
+	res, _ = m.Update(cmd())
+	m = res.(Model)
+	if m.activeModal != ModalInspect || !strings.Contains(m.inspectCustomTitle, "LXC INSPECTION: web-lxc") {
+		t.Errorf("expected ModalInspect for web-lxc, got modal=%s title=%q", m.activeModal, m.inspectCustomTitle)
+	}
+	m.CloseModal()
+
+	// Filter ('/')
+	res, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	m = res.(Model)
+	if !m.isFiltering {
+		t.Fatalf("expected isFiltering=true on LXC tab")
+	}
+	for _, r := range "db" {
+		res, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		m = res.(Model)
+	}
+	if got := len(m.FilteredLxc()); got != 1 || m.FilteredLxc()[0].Name != "db-lxc" {
+		t.Errorf("expected filtered LXC list [db-lxc], got %+v", m.FilteredLxc())
 	}
 }

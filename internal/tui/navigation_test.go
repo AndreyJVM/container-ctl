@@ -166,6 +166,10 @@ func TestNavigationAllTabsCursor(t *testing.T) {
 			{ID: "s1"},
 			{ID: "s2"},
 		}
+		m.lxc.Containers = []monitor.LxcContainer{
+			{Name: "lxc1"},
+			{Name: "lxc2"},
+		}
 		return m
 	}
 
@@ -182,6 +186,7 @@ func TestNavigationAllTabsCursor(t *testing.T) {
 			{name: "TabNetworks", tab: TabNetworks, getCursor: func(m Model) int { return m.networkCursorIdx }},
 			{name: "TabVolumes", tab: TabVolumes, getCursor: func(m Model) int { return m.volumeCursorIdx }},
 			{name: "TabSwarm", tab: TabSwarm, getCursor: func(m Model) int { return m.swarmCursorIdx }},
+			{name: "TabLxc", tab: TabLxc, getCursor: func(m Model) int { return m.lxcCursorIdx }},
 		}
 
 		for _, tt := range tabTests {
@@ -219,13 +224,14 @@ func TestNavigationAllTabsCursor(t *testing.T) {
 		m.networkCursorIdx = 10
 		m.volumeCursorIdx = 10
 		m.swarmCursorIdx = 10
+		m.lxcCursorIdx = 10
 		m.clampCursor()
 
 		if m.cursorIdx != 0 {
 			t.Errorf("expected cursorIdx clamped to 0 (empty containers), got %d", m.cursorIdx)
 		}
 		if m.imageCursorIdx != 1 || m.composeCursorIdx != 1 ||
-			m.networkCursorIdx != 1 || m.volumeCursorIdx != 1 || m.swarmCursorIdx != 1 {
+			m.networkCursorIdx != 1 || m.volumeCursorIdx != 1 || m.swarmCursorIdx != 1 || m.lxcCursorIdx != 1 {
 			t.Errorf("clampCursor failed to clamp out-of-bound indices to len-1")
 		}
 
@@ -236,10 +242,11 @@ func TestNavigationAllTabsCursor(t *testing.T) {
 		m.networkCursorIdx = -5
 		m.volumeCursorIdx = -5
 		m.swarmCursorIdx = -5
+		m.lxcCursorIdx = -5
 		m.clampCursor()
 
 		if m.cursorIdx != 0 || m.imageCursorIdx != 0 || m.composeCursorIdx != 0 ||
-			m.networkCursorIdx != 0 || m.volumeCursorIdx != 0 || m.swarmCursorIdx != 0 {
+			m.networkCursorIdx != 0 || m.volumeCursorIdx != 0 || m.swarmCursorIdx != 0 || m.lxcCursorIdx != 0 {
 			t.Errorf("clampCursor failed to clamp negative indices to 0")
 		}
 	})
@@ -265,7 +272,7 @@ func TestNavigationAllTabsCursor(t *testing.T) {
 func TestNavigationEmptyListSafety(t *testing.T) {
 	t.Parallel()
 
-	tabs := []TabID{TabDocker, TabImages, TabCompose, TabNetworks, TabVolumes, TabSwarm}
+	tabs := []TabID{TabDocker, TabImages, TabCompose, TabNetworks, TabVolumes, TabSwarm, TabLxc}
 
 	for _, tab := range tabs {
 		m := newFastTestModel()
@@ -279,7 +286,7 @@ func TestNavigationEmptyListSafety(t *testing.T) {
 		m.clampCursor()
 
 		if m.cursorIdx < 0 || m.imageCursorIdx < 0 || m.composeCursorIdx < 0 ||
-			m.networkCursorIdx < 0 || m.volumeCursorIdx < 0 || m.swarmCursorIdx < 0 {
+			m.networkCursorIdx < 0 || m.volumeCursorIdx < 0 || m.swarmCursorIdx < 0 || m.lxcCursorIdx < 0 {
 			t.Errorf("tab %d: unexpected negative cursor on empty list operations", tab)
 		}
 	}
@@ -452,6 +459,7 @@ func TestDynamicModuleNavigation_ReorderingAndDisabling(t *testing.T) {
 		{TabNetworks, module.IDNetworks},
 		{TabVolumes, module.IDVolumes},
 		{TabSwarm, module.IDSwarm},
+		{TabLxc, module.IDLxc},
 	}
 	for _, m := range tabMappings {
 		modID, ok := ModuleIDFromTabID(m.tab)

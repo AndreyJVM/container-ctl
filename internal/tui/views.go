@@ -80,6 +80,8 @@ func (m Model) View() string {
 				content = m.renderVolumesTab()
 			case TabSwarm:
 				content = m.renderSwarmTab()
+			case TabLxc:
+				content = m.renderLxcTab()
 			}
 		}
 	}
@@ -111,6 +113,7 @@ func (m Model) View() string {
 		ShellActive:   m.embeddedShell != nil,
 		ShellFocused:  m.shellFocused,
 		SwarmVisible:  m.IsSwarmVisible(),
+		LxcVisible:    m.IsLxcVisible(),
 		SelectedCount: selectedCount,
 	})
 
@@ -274,6 +277,20 @@ func (m Model) renderSwarmTab() string {
 	})
 }
 
+func (m Model) renderLxcTab() string {
+	return views.RenderLxc(views.LxcContext{
+		Summary:     m.lxc,
+		Containers:  m.getFilteredLxc(),
+		TotalCount:  len(m.lxc.Containers),
+		CursorIdx:   m.lxcCursorIdx,
+		IsFiltering: m.isFiltering,
+		FilterQuery: m.filterQuery,
+		Width:       m.width,
+		MaxRows:     m.calculateTableMaxRows(7),
+		HideDetails: m.hideDetails,
+	})
+}
+
 func (m Model) renderLogsModal() string {
 	return modals.RenderLogsWithMatcher(m.logsLines, m.logsScroll, m.logsTargetName, m.logsTargetID, m.width, m.getLogsMatcher(), m.logsFiltering)
 }
@@ -415,7 +432,7 @@ func (m Model) renderSwarmScaleModal() string {
 }
 
 func (m Model) renderHelpBox() string {
-	return modals.RenderHelp(m.refreshInterval, m.IsSwarmVisible())
+	return modals.RenderHelp(m.refreshInterval, m.IsSwarmVisible(), m.IsLxcVisible())
 }
 
 // -----------------------------------------------------------------------------

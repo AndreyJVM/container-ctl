@@ -34,8 +34,10 @@ const (
 	TabVolumes TabID = 5
 	// TabSwarm displays Swarm cluster nodes and services.
 	TabSwarm TabID = 6
+	// TabLxc displays Linux LXC, LXD, and Incus containers.
+	TabLxc TabID = 7
 	// TabCount represents the total number of primary tabs.
-	TabCount = 6
+	TabCount = 7
 )
 
 // String returns the human-readable display name of the tab.
@@ -53,6 +55,8 @@ func (t TabID) String() string {
 		return "Volumes"
 	case TabSwarm:
 		return "Swarm"
+	case TabLxc:
+		return "LXC"
 	default:
 		return fmt.Sprintf("Tab(%d)", int(t))
 	}
@@ -60,7 +64,7 @@ func (t TabID) String() string {
 
 // IsValid reports whether the tab ID corresponds to a known dashboard tab.
 func (t TabID) IsValid() bool {
-	return t >= TabDocker && t <= TabSwarm
+	return t >= TabDocker && t <= TabLxc
 }
 
 // ModalType represents an active modal dialog.
@@ -206,10 +210,12 @@ type NavState struct {
 	networkCursorIdx   int
 	volumeCursorIdx    int
 	swarmCursorIdx     int
+	lxcCursorIdx       int
 	containerSortMode  int
 	isFiltering        bool
 	filterQuery        string
 	showSwarm          bool
+	showLxc            bool
 	hideDetails        bool
 	onlyUnusedImages   bool
 	selectedContainers map[string]struct{}
@@ -299,6 +305,7 @@ type DataState struct {
 	networks   []monitor.DockerNetwork
 	volumes    []monitor.DockerVolume
 	swarm      monitor.SwarmSummary
+	lxc        monitor.LxcSummary
 	imageErr   string
 	networkErr string
 	volumeErr  string
@@ -331,8 +338,10 @@ func (m *Model) Registry() *module.Registry {
 
 func (m Model) moduleContext() module.Context {
 	return module.Context{
-		ShowSwarm:     m.showSwarm,
-		IsSwarmActive: m.swarm.IsActive,
+		ShowSwarm:      m.showSwarm,
+		IsSwarmActive:  m.swarm.IsActive,
+		ShowLxc:        m.showLxc,
+		IsLxcAvailable: m.lxc.Available,
 	}
 }
 
@@ -343,6 +352,13 @@ type ModelOption func(*Model)
 func WithShowSwarm(show bool) ModelOption {
 	return func(m *Model) {
 		m.showSwarm = show
+	}
+}
+
+// WithShowLxc sets whether the LXC tab should be forced to be visible.
+func WithShowLxc(show bool) ModelOption {
+	return func(m *Model) {
+		m.showLxc = show
 	}
 }
 
@@ -389,6 +405,7 @@ func NewModelWithOptions(refreshInterval time.Duration, initialTab int, version 
 	m.activeTab = tab
 	m.refreshInterval = refreshInterval
 	m.showSwarm = tab == TabSwarm
+	m.showLxc = tab == TabLxc
 	m.selectedContainers = make(map[string]struct{})
 	m.selectedImages = make(map[string]struct{})
 	m.selectedNetworks = make(map[string]struct{})
@@ -421,6 +438,7 @@ func (m *Model) applyActionsData(d actions.DataFetchedMsg) {
 	m.networks = d.Networks
 	m.volumes = d.Volumes
 	m.swarm = d.Swarm
+	m.lxc = d.Lxc
 	m.imageErr = d.ImageErr
 	m.networkErr = d.NetworkErr
 	m.volumeErr = d.VolumeErr
@@ -438,13 +456,21 @@ func (m *Model) applyActionsData(d actions.DataFetchedMsg) {
 					m.activeTab = tabID
 				}
 			}
-			if currID == module.IDSwarm {
+			switch currID {
+			case module.IDSwarm:
 				m.showToast("Host is not part of an active Swarm cluster.")
+			case module.IDLxc:
+				m.showToast("Linux LXC runtime is not available on this host.")
 			}
 		}
-	} else if !m.IsSwarmVisible() && m.activeTab == TabSwarm {
-		m.activeTab = TabDocker
-		m.showToast("Host is not part of an active Swarm cluster.")
+	} else {
+		if !m.IsSwarmVisible() && m.activeTab == TabSwarm {
+			m.activeTab = TabDocker
+			m.showToast("Host is not part of an active Swarm cluster.")
+		} else if !m.IsLxcVisible() && m.activeTab == TabLxc {
+			m.activeTab = TabDocker
+			m.showToast("Linux LXC runtime is not available on this host.")
+		}
 	}
 }
 
@@ -454,30 +480,42 @@ func (m *Model) applyFetchedData(d dataFetchedMsg) {
 
 var fetchDockerData = fetchAllData
 
+func shouldIncludeLxcFetch(reg *module.Registry) bool {
+	if reg == nil {
+		return false
+	}
+	if _, ok := reg.GetModule(module.IDLxc); !ok {
+		return false
+	}
+	cfg := reg.GetModuleConfig(module.IDLxc)
+	return cfg.Enabled == nil || *cfg.Enabled
+}
+
+func (m Model) buildFetchOptions(reg *module.Registry, ctx module.Context) actions.FetchOptions {
+	return actions.FetchOptions{
+		IncludeImages:   reg.IsModuleVisible(module.IDImages, ctx),
+		IncludeNetworks: reg.IsModuleVisible(module.IDNetworks, ctx),
+		IncludeVolumes:  reg.IsModuleVisible(module.IDVolumes, ctx),
+		IncludeSwarm:    reg.IsModuleVisible(module.IDSwarm, ctx),
+		IncludeLxc:      shouldIncludeLxcFetch(reg),
+	}
+}
+
 func (m *Model) fetchAllData() {
 	if m.registry != nil {
-		ctx := m.moduleContext()
-		includeImages := m.registry.IsModuleVisible(module.IDImages, ctx)
-		includeNetworks := m.registry.IsModuleVisible(module.IDNetworks, ctx)
-		includeVolumes := m.registry.IsModuleVisible(module.IDVolumes, ctx)
-		includeSwarm := m.registry.IsModuleVisible(module.IDSwarm, ctx)
-		m.applyActionsData(actions.FetchAllDataFiltered(includeImages, includeNetworks, includeVolumes, includeSwarm))
+		opts := m.buildFetchOptions(m.registry, m.moduleContext())
+		m.applyActionsData(actions.FetchAllDataWithOptions(opts))
 		return
 	}
 	m.applyFetchedData(fetchDockerData())
 }
 
-// FetchDataCmd returns a tea.Cmd that queries Docker resources for only the active and visible modules.
+// FetchDataCmd returns a tea.Cmd that queries Docker and LXC resources for only the active and visible modules.
 func (m Model) FetchDataCmd() tea.Cmd {
-	ctx := m.moduleContext()
-	reg := m.Registry()
-	includeImages := reg.IsModuleVisible(module.IDImages, ctx)
-	includeNetworks := reg.IsModuleVisible(module.IDNetworks, ctx)
-	includeVolumes := reg.IsModuleVisible(module.IDVolumes, ctx)
-	includeSwarm := reg.IsModuleVisible(module.IDSwarm, ctx)
+	opts := m.buildFetchOptions(m.Registry(), m.moduleContext())
 
 	return func() tea.Msg {
-		return actions.FetchAllDataFiltered(includeImages, includeNetworks, includeVolumes, includeSwarm)
+		return actions.FetchAllDataWithOptions(opts)
 	}
 }
 
@@ -664,6 +702,7 @@ func (m *Model) SetCursorForTesting(idx int) {
 	m.networkCursorIdx = idx
 	m.volumeCursorIdx = idx
 	m.swarmCursorIdx = idx
+	m.lxcCursorIdx = idx
 }
 
 // ToggleDetails toggles visibility of the lower details card.

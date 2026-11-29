@@ -65,7 +65,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintf(w, "Options:\n")
 	fmt.Fprintf(w, "  -c, --config <path>        Path to YAML config file (default: ~/.config/container-ctl/config.yaml)\n")
 	fmt.Fprintf(w, "  -i, --interval <duration>  Auto-refresh interval (default: %v, env: DOCKPULSE_INTERVAL)\n", defaultInterval)
-	fmt.Fprintf(w, "  -t, --tab <1-6|name>       Initial tab: 1|docker, 2|images, 3|compose, 4|networks, 5|volumes, 6|swarm (default: %d, env: DOCKPULSE_TAB)\n", defaultTab)
+	fmt.Fprintf(w, "  -t, --tab <1-7|name>       Initial tab: 1|docker, 2|images, 3|compose, 4|networks, 5|volumes, 6|swarm, 7|lxc (default: %d, env: DOCKPULSE_TAB)\n", defaultTab)
 	fmt.Fprintf(w, "      --show-swarm           Always display Swarm tab even if inactive (env: DOCKPULSE_SHOW_SWARM)\n")
 	fmt.Fprintf(w, "      --init-config          Generate a sample config file in ~/.config/container-ctl/config.yaml\n")
 	fmt.Fprintf(w, "  -f, --force                Overwrite existing config file when using --init-config\n")
@@ -73,7 +73,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintf(w, "  -v, --version              Show version\n")
 	fmt.Fprintf(w, "  -h, --help                 Show this help\n\n")
 	fmt.Fprintf(w, "TUI controls:\n")
-	fmt.Fprintf(w, "  1..5 (or 6), Tab, ←/→      Switch tabs\n")
+	fmt.Fprintf(w, "  1..5 (or 6/7), Tab, ←/→    Switch tabs\n")
 	fmt.Fprintf(w, "  r, R                       Refresh data immediately\n")
 	fmt.Fprintf(w, "  ?                          Show keyboard shortcuts\n")
 	fmt.Fprintf(w, "  q, Esc, Ctrl+C             Quit\n")
@@ -101,7 +101,7 @@ func parseFlags(args []string, stdout, stderr io.Writer) (*config, error) {
 	flags.StringVar(&configFilePath, "c", "", "Path to YAML configuration file (short)")
 	flags.DurationVar(&intervalFlag, "interval", defaultInterval, "Metrics refresh interval (for example: 1s, 2s, 500ms)")
 	flags.DurationVar(&intervalFlag, "i", defaultInterval, "Metrics refresh interval (short flag)")
-	flags.StringVar(&tabFlag, "tab", "", "Initial tab: 1|docker, 2|images, 3|compose, 4|networks, 5|volumes, 6|swarm")
+	flags.StringVar(&tabFlag, "tab", "", "Initial tab: 1|docker, 2|images, 3|compose, 4|networks, 5|volumes, 6|swarm, 7|lxc")
 	flags.StringVar(&tabFlag, "t", "", "Initial tab (short flag)")
 	flags.BoolVar(&showSwarmFlag, "show-swarm", false, "Always show Swarm tab even if cluster is inactive")
 	flags.BoolVar(&cfg.initConfig, "init-config", false, "Generate a default config file and exit")
@@ -176,8 +176,8 @@ func validateConfig(cfg *config) error {
 	if cfg.interval < minInterval {
 		return fmt.Errorf("refresh interval must be at least %v (got: %v)", minInterval, cfg.interval)
 	}
-	if cfg.initialTab < 1 || cfg.initialTab > 6 {
-		return fmt.Errorf("initial tab must be between 1 and 6 (got: %d)", cfg.initialTab)
+	if cfg.initialTab < 1 || cfg.initialTab > 7 {
+		return fmt.Errorf("initial tab must be between 1 and 7 (got: %d)", cfg.initialTab)
 	}
 	return nil
 }

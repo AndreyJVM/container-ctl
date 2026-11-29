@@ -27,6 +27,10 @@ func TestParseID(t *testing.T) {
 		{"swarm", IDSwarm, false},
 		{"cluster", IDSwarm, false},
 		{"6", IDSwarm, false},
+		{"lxc", IDLxc, false},
+		{"lxd", IDLxc, false},
+		{"incus", IDLxc, false},
+		{"7", IDLxc, false},
 		{"unknown_module", ID("unknown_module"), true},
 	}
 
@@ -85,6 +89,17 @@ func TestStandardModulesDefaults(t *testing.T) {
 		t.Errorf("SwarmModule should be enabled when IsSwarmActive is true")
 	}
 
+	// LXC unavailable and not forced: disabled
+	if LxcModule.IsEnabled(ctx, Config{}) {
+		t.Errorf("LxcModule should be disabled when unavailable and ShowLxc is false")
+	}
+	if !LxcModule.IsEnabled(Context{ShowLxc: true}, Config{}) {
+		t.Errorf("LxcModule should be enabled when ShowLxc is true")
+	}
+	if !LxcModule.IsEnabled(Context{IsLxcAvailable: true}, Config{}) {
+		t.Errorf("LxcModule should be enabled when IsLxcAvailable is true")
+	}
+
 	// Explicit override in Config overrides context
 	disabled := false
 	if SwarmModule.IsEnabled(ctxActiveSwarm, Config{Enabled: &disabled}) {
@@ -94,6 +109,9 @@ func TestStandardModulesDefaults(t *testing.T) {
 	enabled := true
 	if !SwarmModule.IsEnabled(ctx, Config{Enabled: &enabled}) {
 		t.Errorf("SwarmModule should be enabled when explicitly overridden with enabled=true")
+	}
+	if !LxcModule.IsEnabled(ctx, Config{Enabled: &enabled}) {
+		t.Errorf("LxcModule should be enabled when explicitly overridden with enabled=true")
 	}
 }
 

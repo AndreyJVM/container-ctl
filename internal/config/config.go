@@ -89,8 +89,10 @@ func ParseTab(val string) (int, error) {
 		return 5, nil
 	case "6", "swarm":
 		return 6, nil
+	case "7", "lxc":
+		return 7, nil
 	default:
-		return 0, fmt.Errorf("invalid initial tab: %q (allowed: 1|docker, 2|images, 3|compose, 4|networks, 5|volumes, 6|swarm)", val)
+		return 0, fmt.Errorf("invalid initial tab: %q (allowed: 1|docker, 2|images, 3|compose, 4|networks, 5|volumes, 6|swarm, 7|lxc)", val)
 	}
 }
 
@@ -109,6 +111,8 @@ func TabName(tab int) string {
 		return "volumes"
 	case 6:
 		return "swarm"
+	case 7:
+		return "lxc"
 	default:
 		return "unknown"
 	}
@@ -375,8 +379,8 @@ func Validate(cfg *Config) error {
 	if cfg.Interval < MinInterval {
 		return fmt.Errorf("refresh interval must be at least %v (got: %v)", MinInterval, cfg.Interval)
 	}
-	if cfg.InitialTab < 1 || cfg.InitialTab > 6 {
-		return fmt.Errorf("initial tab must be between 1 and 6 (got: %d)", cfg.InitialTab)
+	if cfg.InitialTab < 1 || cfg.InitialTab > 7 {
+		return fmt.Errorf("initial tab must be between 1 and 7 (got: %d)", cfg.InitialTab)
 	}
 	if _, err := ParseSortMode(cfg.UI.DefaultSort); err != nil {
 		return err
@@ -402,7 +406,7 @@ func GenerateDefaultConfig() string {
 # Metrics auto-refresh interval (for example: 1s, 2s, 500ms)
 interval: 2s
 
-# Initial active tab: 1|docker, 2|images, 3|compose, 4|networks, 5|volumes, 6|swarm
+# Initial active tab: 1|docker, 2|images, 3|compose, 4|networks, 5|volumes, 6|swarm, 7|lxc
 initial_tab: docker
 
 # Always display the Swarm tab even if cluster is inactive
@@ -436,6 +440,8 @@ ui:
 #     enabled: true
 #   swarm:
 #     enabled: auto # auto: shown only when active or show_swarm is true; true: force show; false: disable
+#   lxc:
+#     enabled: auto # auto: shown on Linux when incus, lxc, or lxc-ls is detected; true: force show; false: disable
 `
 }
 

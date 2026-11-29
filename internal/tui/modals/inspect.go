@@ -355,6 +355,101 @@ func BuildVolumeInspectLines(vol monitor.DockerVolume, rawJSON string) []string 
 	return lines
 }
 
+// BuildLxcInspectLines formats Linux LXC container inspection details and masked CLI info output.
+func BuildLxcInspectLines(c monitor.LxcContainer, rawInfo string) []string {
+	var lines []string
+
+	backend := c.Backend
+	if backend == "" {
+		backend = "lxc"
+	}
+	cType := c.Type
+	if cType == "" {
+		cType = "container"
+	}
+	lines = append(lines, fmt.Sprintf("%s %s    %s %s    %s %s",
+		theme.DimStyle.Render("Name:"), theme.BoldStyle.Render(c.Name),
+		theme.DimStyle.Render("Backend:"), theme.CyanStyle.Render(backend),
+		theme.DimStyle.Render("Type:"), cType,
+	))
+
+	stateStyle := theme.DimStyle
+	switch c.State {
+	case "running":
+		stateStyle = theme.GreenStyle
+	case "frozen", "stopping", "starting":
+		stateStyle = theme.YellowStyle
+	case "error":
+		stateStyle = theme.RedStyle
+	}
+	pidStr := "-"
+	if c.PID > 0 {
+		pidStr = fmt.Sprintf("%d", c.PID)
+	}
+	memStr := c.MemoryDisplay
+	if memStr == "" {
+		memStr = "-"
+	}
+	lines = append(lines, fmt.Sprintf("%s %s    %s %s    %s %s",
+		theme.DimStyle.Render("State:"), stateStyle.Render(c.State),
+		theme.DimStyle.Render("PID:"), pidStr,
+		theme.DimStyle.Render("Memory:"), memStr,
+	))
+
+	if c.IPv4 != "" || c.IPv6 != "" {
+		ipv4 := c.IPv4
+		if ipv4 == "" {
+			ipv4 = "-"
+		}
+		ipv6 := c.IPv6
+		if ipv6 == "" {
+			ipv6 = "-"
+		}
+		lines = append(lines, fmt.Sprintf("%s %s    %s %s",
+			theme.DimStyle.Render("IPv4:"), theme.BoldStyle.Render(ipv4),
+			theme.DimStyle.Render("IPv6:"), ipv6,
+		))
+	}
+	if c.Image != "" || c.Architecture != "" {
+		img := c.Image
+		if img == "" {
+			img = "-"
+		}
+		arch := c.Architecture
+		if arch == "" {
+			arch = "-"
+		}
+		lines = append(lines, fmt.Sprintf("%s %s    %s %s",
+			theme.DimStyle.Render("Image:"), components.MaskSensitiveText(img),
+			theme.DimStyle.Render("Arch:"), arch,
+		))
+	}
+	if c.Autostart != "" || c.CreatedAt != "" {
+		auto := c.Autostart
+		if auto == "" {
+			auto = "-"
+		}
+		created := c.CreatedAt
+		if created == "" {
+			created = "-"
+		}
+		lines = append(lines, fmt.Sprintf("%s %s    %s %s",
+			theme.DimStyle.Render("Autostart:"), auto,
+			theme.DimStyle.Render("Created:"), created,
+		))
+	}
+
+	if trimmed := strings.TrimSpace(rawInfo); trimmed != "" {
+		lines = append(lines, "")
+		lines = append(lines, theme.BoldStyle.Render("── LXC INFO OUTPUT ──"))
+		for _, l := range strings.Split(components.MaskSensitiveText(trimmed), "\n") {
+			lines = append(lines, l)
+		}
+	}
+
+	return lines
+}
+
 // RenderInspectLines renders an inspection modal with custom title and lines.
 func RenderInspectLines(title string, lines []string, scrollOpts ...int) string {
 	var s strings.Builder

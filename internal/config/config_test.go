@@ -54,8 +54,10 @@ func TestParseTab(t *testing.T) {
 		{"volume", 5, false},
 		{"6", 6, false},
 		{"swarm", 6, false},
+		{"7", 7, false},
+		{"lxc", 7, false},
 		{"0", 0, true},
-		{"7", 0, true},
+		{"8", 0, true},
 		{"unknown", 0, true},
 		{"", 0, true},
 	}
@@ -82,6 +84,7 @@ func TestTabName(t *testing.T) {
 		{4, "networks"},
 		{5, "volumes"},
 		{6, "swarm"},
+		{7, "lxc"},
 		{0, "unknown"},
 		{99, "unknown"},
 		{-1, "unknown"},
@@ -431,8 +434,13 @@ func TestValidate_Errors(t *testing.T) {
 	}
 
 	cfg.InitialTab = 7
+	if err := Validate(cfg); err != nil {
+		t.Errorf("expected no error on initial tab 7, got %v", err)
+	}
+
+	cfg.InitialTab = 8
 	if err := Validate(cfg); err == nil {
-		t.Errorf("expected error on initial tab 7")
+		t.Errorf("expected error on initial tab 8")
 	}
 
 	cfg.InitialTab = 1

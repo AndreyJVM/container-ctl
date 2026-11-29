@@ -190,3 +190,26 @@ func Volumes(volumes []monitor.DockerVolume, query string) []monitor.DockerVolum
 	}
 	return filtered
 }
+
+// LxcContainers filters Linux LXC containers by query string.
+func LxcContainers(containers []monitor.LxcContainer, query string) []monitor.LxcContainer {
+	trimmedQuery := strings.TrimSpace(strings.ToLower(query))
+	if trimmedQuery == "" {
+		return containers
+	}
+
+	var filtered []monitor.LxcContainer
+	for _, c := range containers {
+		if strings.Contains(strings.ToLower(c.Name), trimmedQuery) ||
+			strings.Contains(strings.ToLower(c.State), trimmedQuery) ||
+			strings.Contains(strings.ToLower(c.Type), trimmedQuery) ||
+			strings.Contains(strings.ToLower(c.IPv4), trimmedQuery) ||
+			strings.Contains(strings.ToLower(c.IPv6), trimmedQuery) ||
+			strings.Contains(strings.ToLower(c.Image), trimmedQuery) ||
+			strings.Contains(strings.ToLower(c.Backend), trimmedQuery) ||
+			strings.Contains(strings.ToLower(c.Architecture), trimmedQuery) {
+			filtered = append(filtered, c)
+		}
+	}
+	return filtered
+}

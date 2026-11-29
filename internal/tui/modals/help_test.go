@@ -24,4 +24,13 @@ func TestRenderHelp(t *testing.T) {
 	if strings.Contains(viewNoSwarm, "SWARM ACTIONS") {
 		t.Errorf("expected SWARM ACTIONS absent when swarm is hidden, got: %s", viewNoSwarm)
 	}
+	if strings.Contains(viewNoSwarm, "LXC ACTIONS") {
+		t.Errorf("expected LXC ACTIONS absent when lxc is hidden, got: %s", viewNoSwarm)
+	}
+
+	// Swarm and LXC visible
+	viewWithLxc := RenderHelp(2*time.Second, true, true)
+	if !strings.Contains(viewWithLxc, "LXC ACTIONS (LXC Tab)") || !strings.Contains(viewWithLxc, "[1] - [7]") {
+		t.Errorf("expected LXC ACTIONS and [1] - [7] range when swarm and lxc are visible, got: %s", viewWithLxc)
+	}
 }

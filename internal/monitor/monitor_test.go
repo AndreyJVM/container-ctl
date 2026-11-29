@@ -1,6 +1,7 @@
 package monitor_test
 
 import (
+	"os/exec"
 	"testing"
 
 	"github.com/AndreyJVM/container-ctl/internal/monitor"
@@ -135,10 +136,25 @@ func TestFacadeExports(t *testing.T) {
 	_ = monitor.RemoveContainer("c1")
 }
 
-func TestInspectAndCustomSocketFacade(_ *testing.T) {
+func TestInspectAndCustomSocketFacade(t *testing.T) {
 	_, _ = monitor.GetNetworkInspectJSON("bridge")
 	_, _ = monitor.GetVolumeInspectJSON("my-vol")
 	_ = monitor.ScaleSwarmService("service-1", 3)
 	_ = monitor.MatchContainersForVolume("v", nil)
 	_ = monitor.EnrichVolumesWithContainers(nil, nil)
+
+	// Verify LXC facade exports safely via mocked hooks
+	defer monitor.SetLxcGOOSForTesting(func() string { return "linux" })()
+	defer monitor.SetLxcLookPathForTesting(func(bin string) (string, error) {
+		if bin == "incus" {
+			return "/usr/bin/incus", nil
+		}
+		return "", exec.ErrNotFound
+	})()
+	if monitor.DetectLxcBackend() != monitor.LxcBackendIncus || !monitor.IsLxcAvailable() {
+		t.Errorf("expected LXC incus backend available via facade")
+	}
+	if monitor.LxcAttachCommand("web1") != "incus exec web1 -- sh" {
+		t.Errorf("unexpected LxcAttachCommand output: %q", monitor.LxcAttachCommand("web1"))
+	}
 }

@@ -7,14 +7,14 @@ import (
 func TestDefaultRegistry_StandardVisibility(t *testing.T) {
 	r := DefaultRegistry()
 
-	if r.TotalCount() != 6 {
-		t.Fatalf("expected 6 registered standard modules, got %d", r.TotalCount())
+	if r.TotalCount() != 7 {
+		t.Fatalf("expected 7 registered standard modules, got %d", r.TotalCount())
 	}
 
-	// 1. Swarm inactive -> 5 visible modules
+	// 1. Swarm and LXC inactive -> 5 visible modules
 	ctxInactive := Context{ShowSwarm: false, IsSwarmActive: false}
 	if r.VisibleCount(ctxInactive) != 5 {
-		t.Errorf("expected 5 visible modules without swarm, got %d", r.VisibleCount(ctxInactive))
+		t.Errorf("expected 5 visible modules without swarm/lxc, got %d", r.VisibleCount(ctxInactive))
 	}
 
 	visible := r.VisibleModules(ctxInactive)
@@ -46,7 +46,24 @@ func TestDefaultRegistry_StandardVisibility(t *testing.T) {
 		t.Errorf("unexpected Swarm VisibleModule: %+v", vSwarm)
 	}
 
-	// 3. FindVisibleByIndex
+	// 3. LXC available without Swarm -> 6 visible modules ("6: LXC")
+	ctxLxcOnly := Context{IsLxcAvailable: true}
+	vLxc, foundLxc := r.FindVisibleByID(IDLxc, ctxLxcOnly)
+	if !foundLxc || vLxc.Index != 6 || vLxc.TabLabel != "6: LXC" {
+		t.Errorf("unexpected LXC VisibleModule when Swarm inactive: %+v (found=%v)", vLxc, foundLxc)
+	}
+
+	// 4. Both Swarm active and LXC available -> 7 visible modules ("7: LXC")
+	ctxBoth := Context{IsSwarmActive: true, IsLxcAvailable: true}
+	if r.VisibleCount(ctxBoth) != 7 {
+		t.Errorf("expected 7 visible modules with both swarm and lxc, got %d", r.VisibleCount(ctxBoth))
+	}
+	vLxcBoth, _ := r.FindVisibleByID(IDLxc, ctxBoth)
+	if vLxcBoth.Index != 7 || vLxcBoth.TabLabel != "7: LXC" {
+		t.Errorf("unexpected LXC VisibleModule with Swarm active: %+v", vLxcBoth)
+	}
+
+	// 5. FindVisibleByIndex
 	v1, found1 := r.FindVisibleByIndex(1, ctxInactive)
 	if !found1 || v1.ID != IDContainers {
 		t.Errorf("expected Index 1 to be Containers, got: %+v (found=%v)", v1, found1)
@@ -108,15 +125,15 @@ func TestRegistry_CustomPluggableModule(t *testing.T) {
 		ID("host_metrics"),
 		"Host System Metrics",
 		"Host",
-		7,
+		8,
 		"Monitor CPU and RAM of the host system",
 		func(_ Context, _ Config) bool { return true },
 	)
 
 	r.Register(customHostModule)
 
-	if r.TotalCount() != 7 {
-		t.Fatalf("expected 7 registered modules, got %d", r.TotalCount())
+	if r.TotalCount() != 8 {
+		t.Fatalf("expected 8 registered modules, got %d", r.TotalCount())
 	}
 
 	ctx := Context{ShowSwarm: false, IsSwarmActive: false}

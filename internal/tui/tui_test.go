@@ -586,6 +586,7 @@ func TestTabID_StringAndValidation(t *testing.T) {
 		{TabNetworks, "Networks", true},
 		{TabVolumes, "Volumes", true},
 		{TabSwarm, "Swarm", true},
+		{TabLxc, "LXC", true},
 		{TabID(0), "Tab(0)", false},
 		{TabID(99), "Tab(99)", false},
 	}
@@ -597,6 +598,46 @@ func TestTabID_StringAndValidation(t *testing.T) {
 		if tc.tab.IsValid() != tc.valid {
 			t.Errorf("expected TabID(%d).IsValid() = %v, got %v", tc.tab, tc.valid, tc.tab.IsValid())
 		}
+	}
+}
+
+func TestDynamicLxcTabLifecycle(t *testing.T) {
+	t.Parallel()
+
+	m := newFastTestModel()
+	m.swarm.IsActive = false
+	m.showSwarm = false
+	m.lxc.Available = false
+	m.showLxc = false
+
+	// 1. LXC tab hidden when unavailable: pressing "7" shows unavailable toast
+	res, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("7")})
+	m = res.(Model)
+	if m.activeTab != TabDocker {
+		t.Fatalf("expected activeTab to remain TabDocker when LXC unavailable, got %v", m.activeTab)
+	}
+	if !strings.Contains(m.actionMessage, "Linux LXC runtime is not available on this host.") {
+		t.Fatalf("expected LXC unavailable toast, got %q", m.actionMessage)
+	}
+
+	// 2. LXC becomes available (while Swarm is inactive): LXC is visible at tab index 6
+	m.lxc.Available = true
+	res, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("6")})
+	m = res.(Model)
+	if m.activeTab != TabLxc {
+		t.Fatalf("expected activeTab TabLxc at key 6 when Swarm inactive, got %v", m.activeTab)
+	}
+
+	// 3. LXC becomes unavailable while on TabLxc: applyFetchedData redirects to TabDocker
+	m.applyFetchedData(dataFetchedMsg{
+		Lxc:       monitor.LxcSummary{Available: false, Status: monitor.LxcStatusNotInstalled},
+		Timestamp: "12:00:00",
+	})
+	if m.activeTab != TabDocker {
+		t.Fatalf("expected fallback to TabDocker after LXC unavailable, got %v", m.activeTab)
+	}
+	if !strings.Contains(m.actionMessage, "Linux LXC runtime is not available on this host.") {
+		t.Fatalf("expected toast on LXC fallback, got %q", m.actionMessage)
 	}
 }
 

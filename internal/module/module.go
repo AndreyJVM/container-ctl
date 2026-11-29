@@ -21,6 +21,8 @@ const (
 	IDVolumes ID = "volumes"
 	// IDSwarm identifies the Docker Swarm cluster module.
 	IDSwarm ID = "swarm"
+	// IDLxc identifies the Linux LXC/LXD/Incus containers management module.
+	IDLxc ID = "lxc"
 )
 
 // Config represents per-module user configuration options.
@@ -36,8 +38,10 @@ type Config struct {
 
 // Context carries runtime host and daemon state for dynamic visibility evaluation.
 type Context struct {
-	ShowSwarm     bool
-	IsSwarmActive bool
+	ShowSwarm      bool
+	IsSwarmActive  bool
+	ShowLxc        bool
+	IsLxcAvailable bool
 }
 
 // Module represents a pluggable functional unit (tab / monitor) in container-ctl.
@@ -167,6 +171,18 @@ var (
 			return ctx.ShowSwarm || ctx.IsSwarmActive
 		},
 	)
+
+	// LxcModule monitors and manages Linux LXC, LXD, and Incus containers.
+	LxcModule = NewBaseModule(
+		IDLxc,
+		"Linux LXC",
+		"LXC",
+		7,
+		"Monitor and manage Linux LXC, LXD, and Incus containers",
+		func(ctx Context, _ Config) bool {
+			return ctx.ShowLxc || ctx.IsLxcAvailable
+		},
+	)
 )
 
 // ParseID resolves a string into a known module ID or returns an error.
@@ -184,6 +200,8 @@ func ParseID(val string) (ID, error) {
 		return IDVolumes, nil
 	case "swarm", "cluster", "6":
 		return IDSwarm, nil
+	case "lxc", "lxd", "incus", "7":
+		return IDLxc, nil
 	default:
 		return ID(val), fmt.Errorf("unknown module ID %q", val)
 	}

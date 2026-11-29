@@ -42,6 +42,7 @@ func DefaultRegistry() *Registry {
 	r.Register(NetworksModule)
 	r.Register(VolumesModule)
 	r.Register(SwarmModule)
+	r.Register(LxcModule)
 	return r
 }
 

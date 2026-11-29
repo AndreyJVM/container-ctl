@@ -193,6 +193,23 @@ func TestHandleMainKeys_NavigationAndTabs(t *testing.T) {
 		if m.activeTab != TabSwarm {
 			t.Errorf("expected TabSwarm after right arrow, got %d", m.activeTab)
 		}
+
+		// LXC tab when unavailable shows toast
+		m.lxc.Available = false
+		m.SetShowLxc(false)
+		res, _ = m.handleMainKeys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'7'}})
+		m = res.(Model)
+		if !strings.Contains(m.actionMessage, "Linux LXC runtime is not available") {
+			t.Errorf("expected LXC unavailable toast, got %q", m.actionMessage)
+		}
+
+		// LXC tab when visible switches to TabLxc
+		m.SetShowLxc(true)
+		res, _ = m.handleMainKeys(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'7'}})
+		m = res.(Model)
+		if m.activeTab != TabLxc {
+			t.Errorf("expected TabLxc when LXC visible, got %d", m.activeTab)
+		}
 	})
 
 	t.Run("refresh command on 'r' and 'R'", func(t *testing.T) {

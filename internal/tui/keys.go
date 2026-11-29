@@ -54,8 +54,10 @@ func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if len(msg.Runes) > 0 {
 			idx := int(msg.Runes[0] - '0')
 			if !m.setTabByIndex(idx) {
-				if msg.String() == "6" && !m.IsSwarmVisible() {
+				if idx == 6 && !m.IsSwarmVisible() {
 					m.showToast("Host is not part of an active Swarm cluster.")
+				} else if idx == 7 && !m.IsLxcVisible() {
+					m.showToast("Linux LXC runtime is not available on this host.")
 				}
 			}
 		}
@@ -82,7 +84,7 @@ func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
-	// Search & filter on Docker, Images, Compose, Networks, and Volumes tabs.
+	// Search & filter on Docker, Images, Compose, Networks, Volumes, and LXC tabs.
 	case "/":
 		if m.isFilterableTab() {
 			m.isFiltering = true
@@ -194,7 +196,7 @@ func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.handleSwarmLogs()
 		}
 
-	// Inspection: Containers, Networks, Volumes.
+	// Inspection: Containers, Networks, Volumes, LXC.
 	case "enter", "i", "I":
 		switch m.activeTab {
 		case TabDocker:
@@ -203,9 +205,11 @@ func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.handleNetworksInspect()
 		case TabVolumes:
 			return m.handleVolumesInspect()
+		case TabLxc:
+			return m.handleLxcInspect()
 		}
 
-	// Start or stop: Container, Compose project; Scale: Swarm service.
+	// Start or stop: Container, Compose project, LXC container; Scale: Swarm service.
 	case "s", "S":
 		switch m.activeTab {
 		case TabDocker:
@@ -217,6 +221,8 @@ func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.handleComposeStop()
 		case TabSwarm:
 			return m.handleSwarmScaleModal()
+		case TabLxc:
+			return m.handleLxcStartStop()
 		}
 
 	// Quick replica scale: Swarm service.
@@ -312,7 +318,7 @@ func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 
-	// Restart a container or Compose project.
+	// Restart a container, Compose project, or LXC container.
 	case "p", "P":
 		switch m.activeTab {
 		case TabDocker:
@@ -322,11 +328,13 @@ func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.handleDockerRestart()
 		case TabCompose:
 			return m.handleComposeRestart()
+		case TabLxc:
+			return m.handleLxcRestart()
 		}
 
 	// Prune unused Docker resources.
 	case "c", "C":
-		if m.isFilterableTab() && !m.isFiltering {
+		if m.isFilterableTab() && !m.isFiltering && m.activeTab != TabLxc {
 			m.openModal(ModalPrune)
 			m.pruneConfirm = 0
 			m.pruneUsage = monitor.DockerDiskUsage{}
@@ -357,6 +365,8 @@ func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m.handleVolumesCopy()
 			case TabSwarm:
 				return m.handleSwarmCopy()
+			case TabLxc:
+				return m.handleLxcCopy()
 			}
 		}
 
@@ -377,7 +387,7 @@ func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) isFilterableTab() bool {
 	switch m.activeTab {
-	case TabDocker, TabImages, TabCompose, TabNetworks, TabVolumes:
+	case TabDocker, TabImages, TabCompose, TabNetworks, TabVolumes, TabLxc:
 		return true
 	default:
 		return false

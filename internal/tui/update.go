@@ -68,7 +68,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		// Search and filter mode.
-		if m.isFiltering && (m.activeTab == TabDocker || m.activeTab == TabImages || m.activeTab == TabCompose || m.activeTab == TabNetworks || m.activeTab == TabVolumes) {
+		if m.isFiltering && m.isFilterableTab() {
 			return m.handleFilterInput(msg)
 		}
 

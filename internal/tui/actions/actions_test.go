@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -164,5 +165,36 @@ func TestPrune_InvalidOptionCmd(t *testing.T) {
 	msg := Prune(99)().(FinishedMsg)
 	if msg.Err == nil || !strings.Contains(msg.Err.Error(), "unknown prune option") {
 		t.Errorf("expected unknown prune option error, got %+v", msg)
+	}
+}
+
+func TestLxcActionsAndFetchWithOptions(t *testing.T) {
+	defer monitor.SetLxcGOOSForTesting(func() string { return "linux" })()
+	defer monitor.SetLxcLookPathForTesting(func(bin string) (string, error) {
+		if bin == "incus" {
+			return "/usr/bin/incus", nil
+		}
+		return "", errors.New("not found")
+	})()
+	defer monitor.SetLxcCommandRunnerForTesting(func(_ context.Context, name string, args ...string) ([]byte, []byte, error) {
+		if name == "incus" && len(args) > 0 && args[0] == "list" {
+			return []byte(`[{"name":"app-lxc","status":"Running","type":"container","state":{"pid":101,"memory":{"usage":1048576}}}]`), nil, nil
+		}
+		return []byte(""), nil, nil
+	})()
+
+	fetched := FetchAllDataWithOptions(FetchOptions{IncludeLxc: true})
+	if !fetched.Lxc.Available || len(fetched.Lxc.Containers) != 1 || fetched.Lxc.Containers[0].Name != "app-lxc" {
+		t.Fatalf("expected LXC container app-lxc in FetchAllDataWithOptions, got %+v", fetched.Lxc)
+	}
+
+	if msg := StartLxcContainer("app-lxc")().(FinishedMsg); msg.Err != nil || !msg.Refresh || !strings.Contains(msg.Message, "started") {
+		t.Errorf("unexpected StartLxcContainer result: %+v", msg)
+	}
+	if msg := StopLxcContainer("app-lxc")().(FinishedMsg); msg.Err != nil || !msg.Refresh || !strings.Contains(msg.Message, "stopped") {
+		t.Errorf("unexpected StopLxcContainer result: %+v", msg)
+	}
+	if msg := RestartLxcContainer("app-lxc")().(FinishedMsg); msg.Err != nil || !msg.Refresh || !strings.Contains(msg.Message, "restarted") {
+		t.Errorf("unexpected RestartLxcContainer result: %+v", msg)
 	}
 }

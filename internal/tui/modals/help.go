@@ -21,21 +21,36 @@ type helpSection struct {
 }
 
 // RenderHelp renders the categorized and aligned keyboard shortcuts help dialog box.
-func RenderHelp(refreshInterval time.Duration, swarmVisible ...bool) string {
+func RenderHelp(refreshInterval time.Duration, visibleFlags ...bool) string {
 	var s strings.Builder
 
 	s.WriteString(theme.TitleStyle.Render("HOTKEYS: HELP & KEYBOARD SHORTCUTS") + "\n\n")
 
-	tabKeys := "[1] - [6]"
-	if len(swarmVisible) > 0 && !swarmVisible[0] {
-		tabKeys = "[1] - [5]"
+	swarmVisible := true
+	if len(visibleFlags) > 0 {
+		swarmVisible = visibleFlags[0]
+	}
+	lxcVisible := false
+	if len(visibleFlags) > 1 {
+		lxcVisible = visibleFlags[1]
+	}
+
+	tabKeys := "[1] - [5]"
+	tabRange := "1-5"
+	switch {
+	case swarmVisible && lxcVisible:
+		tabKeys = "[1] - [7]"
+		tabRange = "1-7"
+	case swarmVisible || lxcVisible:
+		tabKeys = "[1] - [6]"
+		tabRange = "1-6"
 	}
 
 	sections := []helpSection{
 		{
 			title: "NAVIGATION",
 			items: []helpItem{
-				{key: tabKeys, desc: "Switch directly to Tab (1-6)"},
+				{key: tabKeys, desc: fmt.Sprintf("Switch directly to Tab (%s)", tabRange)},
 				{key: "[Tab] / [Shift+Tab] / [←] / [→]", desc: "Switch to next / previous tab"},
 				{key: "[↑] / [↓] / [k] / [j]", desc: "Navigate items in list"},
 				{key: "[Home] / [g] / [End] / [G]", desc: "Jump to start / end of list"},
@@ -102,7 +117,7 @@ func RenderHelp(refreshInterval time.Duration, swarmVisible ...bool) string {
 		},
 	}
 
-	if len(swarmVisible) == 0 || swarmVisible[0] {
+	if swarmVisible {
 		sections = append(sections[:len(sections)-1],
 			helpSection{
 				title: "SWARM ACTIONS (Swarm Tab)",
@@ -111,6 +126,23 @@ func RenderHelp(refreshInterval time.Duration, swarmVisible ...bool) string {
 					{key: "[+] / [-]", desc: "Quick increase / decrease service replicas (+1 / -1)"},
 					{key: "[L]", desc: "View Swarm service logs"},
 					{key: "[y]", desc: "Copy service name to clipboard"},
+				},
+			},
+			sections[len(sections)-1],
+		)
+	}
+
+	if lxcVisible {
+		sections = append(sections[:len(sections)-1],
+			helpSection{
+				title: "LXC ACTIONS (LXC Tab)",
+				items: []helpItem{
+					{key: "[/]", desc: "Filter LXC containers by name, state, IP, or image"},
+					{key: "[Enter] / [I]", desc: "Inspect LXC container details and runtime info"},
+					{key: "[S]", desc: "Start / Stop selected LXC container"},
+					{key: "[P]", desc: "Restart selected LXC container"},
+					{key: "[y]", desc: "Copy LXC attach/exec command to clipboard"},
+					{key: "[V]", desc: "Toggle lower LXC details card"},
 				},
 			},
 			sections[len(sections)-1],

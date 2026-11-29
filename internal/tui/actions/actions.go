@@ -35,10 +35,20 @@ type DataFetchedMsg struct {
 	Networks   []monitor.DockerNetwork
 	Volumes    []monitor.DockerVolume
 	Swarm      monitor.SwarmSummary
+	Lxc        monitor.LxcSummary
 	ImageErr   string
 	NetworkErr string
 	VolumeErr  string
 	Timestamp  string
+}
+
+// FetchOptions selects which optional subsystems to query during a refresh cycle.
+type FetchOptions struct {
+	IncludeImages   bool
+	IncludeNetworks bool
+	IncludeVolumes  bool
+	IncludeSwarm    bool
+	IncludeLxc      bool
 }
 
 // FormatFetchError converts an error into a string, returning empty string for nil.
@@ -49,8 +59,8 @@ func FormatFetchError(err error) string {
 	return err.Error()
 }
 
-// FetchAllDataFiltered queries Docker resources concurrently, allowing selective subsystem fetching.
-func FetchAllDataFiltered(includeImages, includeNetworks, includeVolumes, includeSwarm bool) DataFetchedMsg {
+// FetchAllDataWithOptions queries container subsystems concurrently according to opts.
+func FetchAllDataWithOptions(opts FetchOptions) DataFetchedMsg {
 	var (
 		dockerInfo monitor.DockerSummary
 		images     []monitor.DockerImage
@@ -60,6 +70,7 @@ func FetchAllDataFiltered(includeImages, includeNetworks, includeVolumes, includ
 		volumes    []monitor.DockerVolume
 		volumeErr  error
 		swarm      monitor.SwarmSummary
+		lxcSummary monitor.LxcSummary
 		wg         sync.WaitGroup
 	)
 
@@ -69,7 +80,7 @@ func FetchAllDataFiltered(includeImages, includeNetworks, includeVolumes, includ
 		dockerInfo = monitor.GetDockerSummary()
 	}()
 
-	if includeImages {
+	if opts.IncludeImages {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -77,7 +88,7 @@ func FetchAllDataFiltered(includeImages, includeNetworks, includeVolumes, includ
 		}()
 	}
 
-	if includeNetworks {
+	if opts.IncludeNetworks {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -85,7 +96,7 @@ func FetchAllDataFiltered(includeImages, includeNetworks, includeVolumes, includ
 		}()
 	}
 
-	if includeVolumes {
+	if opts.IncludeVolumes {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -93,11 +104,19 @@ func FetchAllDataFiltered(includeImages, includeNetworks, includeVolumes, includ
 		}()
 	}
 
-	if includeSwarm {
+	if opts.IncludeSwarm {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			swarm = monitor.GetSwarmSummary()
+		}()
+	}
+
+	if opts.IncludeLxc {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			lxcSummary = monitor.GetLxcSummary()
 		}()
 	}
 
@@ -110,6 +129,7 @@ func FetchAllDataFiltered(includeImages, includeNetworks, includeVolumes, includ
 		Networks:   networks,
 		Volumes:    monitor.EnrichVolumesWithContainers(volumes, dockerInfo.Containers),
 		Swarm:      swarm,
+		Lxc:        lxcSummary,
 		ImageErr:   FormatFetchError(imageErr),
 		NetworkErr: FormatFetchError(networkErr),
 		VolumeErr:  FormatFetchError(volumeErr),
@@ -117,12 +137,28 @@ func FetchAllDataFiltered(includeImages, includeNetworks, includeVolumes, includ
 	}
 }
 
-// FetchAllData queries all Docker resources concurrently.
-func FetchAllData() DataFetchedMsg {
-	return FetchAllDataFiltered(true, true, true, true)
+// FetchAllDataFiltered queries Docker resources concurrently, allowing selective subsystem fetching.
+func FetchAllDataFiltered(includeImages, includeNetworks, includeVolumes, includeSwarm bool) DataFetchedMsg {
+	return FetchAllDataWithOptions(FetchOptions{
+		IncludeImages:   includeImages,
+		IncludeNetworks: includeNetworks,
+		IncludeVolumes:  includeVolumes,
+		IncludeSwarm:    includeSwarm,
+	})
 }
 
-// FetchData creates a tea.Cmd to fetch all Docker data asynchronously.
+// FetchAllData queries all Docker and LXC resources concurrently.
+func FetchAllData() DataFetchedMsg {
+	return FetchAllDataWithOptions(FetchOptions{
+		IncludeImages:   true,
+		IncludeNetworks: true,
+		IncludeVolumes:  true,
+		IncludeSwarm:    true,
+		IncludeLxc:      true,
+	})
+}
+
+// FetchData creates a tea.Cmd to fetch all Docker and LXC data asynchronously.
 func FetchData() tea.Cmd {
 	return func() tea.Msg {
 		return FetchAllData()
@@ -252,6 +288,33 @@ func ScaleSwarmService(id, name string, replicas int) tea.Cmd {
 		func() error { return monitor.ScaleSwarmService(id, replicas) },
 		"Error scaling service: ",
 		fmt.Sprintf("Service %s scaled to %d replicas", name, replicas),
+	)
+}
+
+// StartLxcContainer returns a command to start an LXC container.
+func StartLxcContainer(name string) tea.Cmd {
+	return MakeActionCmd(
+		func() error { return monitor.StartLxcContainer(name) },
+		"Error starting LXC container: ",
+		fmt.Sprintf("LXC container %s started", name),
+	)
+}
+
+// StopLxcContainer returns a command to stop an LXC container.
+func StopLxcContainer(name string) tea.Cmd {
+	return MakeActionCmd(
+		func() error { return monitor.StopLxcContainer(name) },
+		"Error stopping LXC container: ",
+		fmt.Sprintf("LXC container %s stopped", name),
+	)
+}
+
+// RestartLxcContainer returns a command to restart an LXC container.
+func RestartLxcContainer(name string) tea.Cmd {
+	return MakeActionCmd(
+		func() error { return monitor.RestartLxcContainer(name) },
+		"Error restarting LXC container: ",
+		fmt.Sprintf("LXC container %s restarted successfully", name),
 	)
 }
 

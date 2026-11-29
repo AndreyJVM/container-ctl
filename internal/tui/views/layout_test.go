@@ -316,14 +316,33 @@ func TestRenderFooter_TabsAndFiltering(t *testing.T) {
 		testutil.AssertContainsAll(t, footer, "Select Service", "Service Logs", "Refresh", "Help", "Quit")
 	})
 
-	t.Run("Default tab fallback with Swarm visible vs hidden", func(t *testing.T) {
+	t.Run("Tab 7 LXC containers footer", func(t *testing.T) {
 		t.Parallel()
 
-		fSwarmHidden := RenderFooter(FooterContext{ActiveTab: 99, SwarmVisible: false, Width: 80})
-		testutil.AssertContainsAll(t, fSwarmHidden, "[1-5 / Tab / ← →]", "Tabs", "Refresh", "Help", "Quit")
+		fFiltering := RenderFooter(FooterContext{ActiveTab: 7, IsFiltering: true, Width: 80})
+		testutil.AssertContainsAll(t, fFiltering, "Apply Filter", "Cancel")
 
-		fSwarmVisible := RenderFooter(FooterContext{ActiveTab: 99, SwarmVisible: true, Width: 80})
+		fApplied := RenderFooter(FooterContext{ActiveTab: 7, FilterQuery: "web", Width: 80})
+		testutil.AssertContainsAll(t, fApplied, "Select", "Inspect", "Reset Filter", "Start/Stop", "Restart", "Copy")
+
+		fNormal := RenderFooter(FooterContext{ActiveTab: 7, Width: 80})
+		testutil.AssertContainsAll(t, fNormal, "Select", "Inspect", "Search", "Start/Stop", "Restart", "Details", "Copy", "Refresh", "Help", "Quit")
+	})
+
+	t.Run("Default tab fallback with Swarm and LXC visibility", func(t *testing.T) {
+		t.Parallel()
+
+		fHidden := RenderFooter(FooterContext{ActiveTab: 99, SwarmVisible: false, LxcVisible: false, Width: 80})
+		testutil.AssertContainsAll(t, fHidden, "[1-5 / Tab / ← →]", "Tabs", "Refresh", "Help", "Quit")
+
+		fSwarmVisible := RenderFooter(FooterContext{ActiveTab: 99, SwarmVisible: true, LxcVisible: false, Width: 80})
 		testutil.AssertContainsAll(t, fSwarmVisible, "[1-6 / Tab / ← →]", "Tabs", "Refresh", "Help", "Quit")
+
+		fLxcVisible := RenderFooter(FooterContext{ActiveTab: 99, SwarmVisible: false, LxcVisible: true, Width: 80})
+		testutil.AssertContainsAll(t, fLxcVisible, "[1-6 / Tab / ← →]", "Tabs", "Refresh", "Help", "Quit")
+
+		fBothVisible := RenderFooter(FooterContext{ActiveTab: 99, SwarmVisible: true, LxcVisible: true, Width: 80})
+		testutil.AssertContainsAll(t, fBothVisible, "[1-7 / Tab / ← →]", "Tabs", "Refresh", "Help", "Quit")
 	})
 }
 

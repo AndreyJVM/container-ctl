@@ -44,6 +44,7 @@ func TestResilience_ExtremeWindowSizes(t *testing.T) {
 		tui.TabNetworks,
 		tui.TabVolumes,
 		tui.TabSwarm,
+		tui.TabLxc,
 	}
 
 	modals := []tui.ModalType{
@@ -101,12 +102,13 @@ func TestResilience_ExtremeWindowSizes(t *testing.T) {
 func TestResilience_CursorOutOfBoundsSafety(t *testing.T) {
 	t.Parallel()
 
-	tabs := []tui.TabID{tui.TabDocker, tui.TabImages, tui.TabCompose, tui.TabNetworks, tui.TabVolumes, tui.TabSwarm}
+	tabs := []tui.TabID{tui.TabDocker, tui.TabImages, tui.TabCompose, tui.TabNetworks, tui.TabVolumes, tui.TabSwarm, tui.TabLxc}
 
 	for _, tab := range tabs {
 		t.Run(fmt.Sprintf("Tab_%d_BadCursors", tab), func(_ *testing.T) {
 			m := tui.NewModel(2*time.Second, 1, "v0.4.1")
 			m.SetShowSwarm(true)
+			m.SetShowLxc(true)
 			m.SetTab(tab)
 
 			m = sendWindowSize(m, 120, 40)

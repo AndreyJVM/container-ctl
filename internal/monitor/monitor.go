@@ -10,6 +10,7 @@ import (
 
 	"github.com/AndreyJVM/container-ctl/internal/monitor/compose"
 	"github.com/AndreyJVM/container-ctl/internal/monitor/docker"
+	"github.com/AndreyJVM/container-ctl/internal/monitor/lxc"
 	"github.com/AndreyJVM/container-ctl/internal/monitor/prune"
 	"github.com/AndreyJVM/container-ctl/internal/monitor/swarm"
 )
@@ -47,6 +48,13 @@ type SwarmService = swarm.SwarmService
 type SwarmSummary = swarm.SwarmSummary
 
 // ---------------------------------------------------------------------------
+// lxc types (type aliases)
+// ---------------------------------------------------------------------------
+
+type LxcContainer = lxc.Container
+type LxcSummary = lxc.Summary
+
+// ---------------------------------------------------------------------------
 // constants re-exported from sub-packages
 // ---------------------------------------------------------------------------
 
@@ -82,6 +90,17 @@ const (
 	ActionStop    = compose.ActionStop
 	ActionStart   = compose.ActionStart
 	ActionDown    = compose.ActionDown
+
+	// lxc status and backend constants
+	LxcStatusAvailable        = lxc.StatusAvailable
+	LxcStatusNotInstalled     = lxc.StatusNotInstalled
+	LxcStatusPermissionDenied = lxc.StatusPermissionDenied
+	LxcStatusError            = lxc.StatusError
+
+	LxcBackendNone    = lxc.BackendNone
+	LxcBackendIncus   = lxc.BackendIncus
+	LxcBackendLXD     = lxc.BackendLXD
+	LxcBackendClassic = lxc.BackendClassic
 )
 
 // ---------------------------------------------------------------------------
@@ -282,3 +301,46 @@ func PruneVolumes() (string, error) { return prune.PruneVolumes() }
 
 // PruneAll performs cleanup of unused containers, images, volumes, and build cache.
 func PruneAll() (string, error) { return prune.PruneAll() }
+
+// ---------------------------------------------------------------------------
+// lxc functions
+// ---------------------------------------------------------------------------
+
+// DetectLxcBackend detects the active Linux LXC backend ("incus", "lxd", "lxc", or "").
+func DetectLxcBackend() string { return lxc.DetectBackend() }
+
+// IsLxcAvailable reports whether a Linux LXC backend CLI is available.
+func IsLxcAvailable() bool { return lxc.IsAvailable() }
+
+// GetLxcSummary collects Linux LXC runtime status and containers.
+func GetLxcSummary() LxcSummary { return lxc.GetSummary() }
+
+// GetLxcContainerInfo returns detailed CLI inspection output for an LXC container.
+func GetLxcContainerInfo(name string) (string, error) { return lxc.GetContainerInfo(name) }
+
+// StartLxcContainer starts an LXC container by name.
+func StartLxcContainer(name string) error { return lxc.StartContainer(name) }
+
+// StopLxcContainer stops an LXC container by name.
+func StopLxcContainer(name string) error { return lxc.StopContainer(name) }
+
+// RestartLxcContainer restarts an LXC container by name.
+func RestartLxcContainer(name string) error { return lxc.RestartContainer(name) }
+
+// LxcAttachCommand returns the interactive shell attach command for a container.
+func LxcAttachCommand(name string) string { return lxc.AttachCommand(name) }
+
+// SetLxcCommandRunnerForTesting overrides LXC CLI execution for tests and returns a restore callback.
+func SetLxcCommandRunnerForTesting(fn lxc.CommandRunner) func() {
+	return lxc.SetCommandRunnerForTesting(fn)
+}
+
+// SetLxcLookPathForTesting overrides LXC executable discovery for tests and returns a restore callback.
+func SetLxcLookPathForTesting(fn func(string) (string, error)) func() {
+	return lxc.SetLookPathForTesting(fn)
+}
+
+// SetLxcGOOSForTesting overrides OS detection in LXC tests and returns a restore callback.
+func SetLxcGOOSForTesting(fn func() string) func() {
+	return lxc.SetGOOSForTesting(fn)
+}

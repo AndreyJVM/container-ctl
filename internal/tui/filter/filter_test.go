@@ -278,3 +278,32 @@ func TestFilterCompose_ServiceMatches(t *testing.T) {
 		t.Errorf("expected 0 matches for nonexistent query, got: %+v", res)
 	}
 }
+
+func TestFilterLxcContainers(t *testing.T) {
+	containers := []monitor.LxcContainer{
+		{Name: "web-lxc", State: "running", Type: "container", IPv4: "10.0.3.10", Image: "ubuntu/24.04", Backend: "incus"},
+		{Name: "db-vm", State: "stopped", Type: "virtual-machine", IPv4: "10.0.3.20", Image: "debian/12", Backend: "lxd"},
+	}
+
+	if all := LxcContainers(containers, ""); len(all) != 2 {
+		t.Fatalf("expected 2 containers for empty query, got %d", len(all))
+	}
+	if byName := LxcContainers(containers, "WEB"); len(byName) != 1 || byName[0].Name != "web-lxc" {
+		t.Errorf("expected web-lxc by name, got %+v", byName)
+	}
+	if byState := LxcContainers(containers, "stopped"); len(byState) != 1 || byState[0].Name != "db-vm" {
+		t.Errorf("expected db-vm by state, got %+v", byState)
+	}
+	if byIP := LxcContainers(containers, "10.0.3.10"); len(byIP) != 1 || byIP[0].Name != "web-lxc" {
+		t.Errorf("expected web-lxc by IPv4, got %+v", byIP)
+	}
+	if byImage := LxcContainers(containers, "debian"); len(byImage) != 1 || byImage[0].Name != "db-vm" {
+		t.Errorf("expected db-vm by image, got %+v", byImage)
+	}
+	if byType := LxcContainers(containers, "virtual-machine"); len(byType) != 1 || byType[0].Name != "db-vm" {
+		t.Errorf("expected db-vm by type, got %+v", byType)
+	}
+	if byNone := LxcContainers(containers, "missing"); len(byNone) != 0 {
+		t.Errorf("expected 0 results for missing query, got %+v", byNone)
+	}
+}

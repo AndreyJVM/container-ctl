@@ -428,3 +428,54 @@ func (m Model) handleSwarmQuickScale(delta int) (Model, tea.Cmd) {
 	}
 	return m, nil
 }
+
+// -----------------------------------------------------------------------------
+// LXC Tab Handlers
+// -----------------------------------------------------------------------------
+
+func (m Model) handleLxcInspect() (Model, tea.Cmd) {
+	containers := m.getFilteredLxc()
+	if len(containers) > 0 && m.lxcCursorIdx < len(containers) {
+		c := containers[m.lxcCursorIdx]
+		m.showToast(fmt.Sprintf("Inspecting LXC container %s...", c.Name))
+		return m, fetchLxcInspectCmd(c)
+	}
+	return m, nil
+}
+
+func (m Model) handleLxcStartStop() (Model, tea.Cmd) {
+	containers := m.getFilteredLxc()
+	if len(containers) > 0 && m.lxcCursorIdx < len(containers) {
+		c := containers[m.lxcCursorIdx]
+		if c.State == "running" {
+			m.showToast(fmt.Sprintf("Stopping LXC container %s...", c.Name))
+			return m, stopLxcContainerCmd(c.Name)
+		}
+		m.showToast(fmt.Sprintf("Starting LXC container %s...", c.Name))
+		return m, startLxcContainerCmd(c.Name)
+	}
+	return m, nil
+}
+
+func (m Model) handleLxcRestart() (Model, tea.Cmd) {
+	containers := m.getFilteredLxc()
+	if len(containers) > 0 && m.lxcCursorIdx < len(containers) {
+		c := containers[m.lxcCursorIdx]
+		m.showToast(fmt.Sprintf("Restarting LXC container %s...", c.Name))
+		return m, restartLxcContainerCmd(c.Name)
+	}
+	return m, nil
+}
+
+func (m Model) handleLxcCopy() (Model, tea.Cmd) {
+	containers := m.getFilteredLxc()
+	if len(containers) > 0 && m.lxcCursorIdx < len(containers) {
+		c := containers[m.lxcCursorIdx]
+		cmdText := monitor.LxcAttachCommand(c.Name)
+		if cmdText == "" {
+			cmdText = c.Name
+		}
+		m.copyToClipboard(cmdText)
+	}
+	return m, nil
+}
