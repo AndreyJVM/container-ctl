@@ -174,7 +174,6 @@ func GetCandidateSockets() []string {
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		candidates = append(candidates,
 			filepath.Join(home, ".local/share/containers/podman/machine/podman.sock"),
-			filepath.Join(home, ".local/share/containers/podman/machine/applehv/podman.sock"),
 			filepath.Join(home, ".docker/run/docker.sock"),
 			filepath.Join(home, ".docker/desktop/docker.sock"),
 		)

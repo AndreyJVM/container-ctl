@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -280,9 +279,6 @@ type ptySession struct {
 
 func startPTYSession(t *testing.T, cmd *exec.Cmd, size *pty.Winsize) *ptySession {
 	t.Helper()
-	if runtime.GOOS == "darwin" && os.Getenv("CI") != "" {
-		t.Skip("skipping interactive PTY test on macOS in headless CI environment")
-	}
 
 	ptmx, err := pty.StartWithSize(cmd, size)
 	if err != nil {

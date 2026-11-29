@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -167,16 +166,14 @@ func TestSocketClientPool(t *testing.T) {
 	ResetSocketClientsPool()
 }
 
-// newShortUnixSocketPath creates a temporary Unix socket path well below Darwin's
-// 104-byte sockaddr_un.sun_path limit even when $TMPDIR is long (e.g. macOS /var/folders/...).
+// newShortUnixSocketPath creates a temporary Unix socket path safely below
+// Unix/BSD sockaddr_un.sun_path limits (104 bytes on FreeBSD, 108 on Linux) even when $TMPDIR is long.
 func newShortUnixSocketPath(t *testing.T, name string) string {
 	t.Helper()
 	var dir string
 	var err error
-	if runtime.GOOS != "windows" {
-		if info, statErr := os.Stat("/tmp"); statErr == nil && info.IsDir() {
-			dir, err = os.MkdirTemp("/tmp", "cctl-*")
-		}
+	if info, statErr := os.Stat("/tmp"); statErr == nil && info.IsDir() {
+		dir, err = os.MkdirTemp("/tmp", "cctl-*")
 	}
 	if dir == "" || err != nil {
 		dir, err = os.MkdirTemp("", "cctl-*")
@@ -188,8 +185,8 @@ func newShortUnixSocketPath(t *testing.T, name string) string {
 		_ = os.RemoveAll(dir)
 	})
 	sockPath := filepath.Join(dir, name)
-	if runtime.GOOS != "windows" && len(sockPath) >= 104 {
-		t.Fatalf("unix socket path %q (%d bytes) exceeds Darwin sun_path limit", sockPath, len(sockPath))
+	if len(sockPath) >= 104 {
+		t.Fatalf("unix socket path %q (%d bytes) exceeds Unix/BSD sun_path limit", sockPath, len(sockPath))
 	}
 	return sockPath
 }

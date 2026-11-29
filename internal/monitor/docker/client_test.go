@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -208,13 +207,11 @@ func TestCanConnectToSocket(t *testing.T) {
 	}
 
 	// Active unix listener should return true.
-	// Use /tmp when available on Unix so sockPath stays well under macOS's 104-byte sun_path limit.
+	// Prefer /tmp so sockPath stays safely under Unix/BSD sun_path limits (104 bytes on FreeBSD, 108 on Linux).
 	var tmpDir string
 	var err error
-	if runtime.GOOS != "windows" {
-		if info, statErr := os.Stat("/tmp"); statErr == nil && info.IsDir() {
-			tmpDir, err = os.MkdirTemp("/tmp", "cctl-*")
-		}
+	if info, statErr := os.Stat("/tmp"); statErr == nil && info.IsDir() {
+		tmpDir, err = os.MkdirTemp("/tmp", "cctl-*")
 	}
 	if tmpDir == "" || err != nil {
 		tmpDir, err = os.MkdirTemp("", "cctl-*")
@@ -225,8 +222,8 @@ func TestCanConnectToSocket(t *testing.T) {
 	defer os.RemoveAll(tmpDir)
 
 	sockPath := filepath.Join(tmpDir, "test.sock")
-	if runtime.GOOS != "windows" && len(sockPath) >= 104 {
-		t.Fatalf("unix socket path %q (%d bytes) exceeds Darwin sun_path limit", sockPath, len(sockPath))
+	if len(sockPath) >= 104 {
+		t.Fatalf("unix socket path %q (%d bytes) exceeds Unix/BSD sun_path limit", sockPath, len(sockPath))
 	}
 	ln, err := net.Listen("unix", sockPath)
 	if err != nil {
