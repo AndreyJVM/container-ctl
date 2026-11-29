@@ -429,3 +429,56 @@ func TestSecurity_InspectSanitizesCommandMountsAndRawJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderInspect_DiagnosticsAndLimits(t *testing.T) {
+	t.Run("healthy container with limits omits diagnostics section", func(t *testing.T) {
+		d := monitor.ContainerDetail{
+			ID:               "c-ok",
+			Name:             "healthy-svc",
+			State:            "running",
+			Status:           "Up 2 hours (healthy)",
+			Health:           "healthy",
+			MemoryLimitBytes: 512 * 1024 * 1024,
+			NanoCPUs:         1_000_000_000,
+			HasCPULimit:      true,
+			LimitsKnown:      true,
+		}
+		lines := BuildInspectLines(d)
+		joined := strings.Join(lines, "\n")
+		if strings.Contains(joined, "Diagnostics:") {
+			t.Errorf("did not expect Diagnostics section for healthy container:\n%s", joined)
+		}
+		if !strings.Contains(joined, "Memory Limit:") || !strings.Contains(joined, "512.0 MB") || !strings.Contains(joined, "1.00 cores") {
+			t.Errorf("expected Memory Limit and CPU Limit lines:\n%s", joined)
+		}
+	})
+
+	t.Run("unhealthy OOMKilled container with port conflict renders diagnostics", func(t *testing.T) {
+		d := monitor.ContainerDetail{
+			ID:           "c-bad",
+			Name:         "broken-svc",
+			State:        "exited",
+			Status:       "exited (ExitCode: 137)",
+			Health:       "unhealthy",
+			ExitCode:     137,
+			OOMKilled:    true,
+			RestartCount: 4,
+			LimitsKnown:  true,
+			ErrorSnippet: "listen tcp :8080: bind: address already in use",
+		}
+		view := RenderInspect(d)
+		for _, want := range []string{
+			"Restarts: 4",
+			"Memory Limit:",
+			"unlimited",
+			"Diagnostics:",
+			"[CRIT]",
+			"OOMKilled",
+			"Port bind failure",
+		} {
+			if !strings.Contains(view, want) {
+				t.Errorf("expected inspect view to contain %q, got:\n%s", want, view)
+			}
+		}
+	})
+}

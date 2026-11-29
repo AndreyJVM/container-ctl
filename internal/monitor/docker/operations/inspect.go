@@ -13,12 +13,14 @@ import (
 )
 
 type socketInspectData struct {
-	Name    string `json:"Name"`
-	Created string `json:"Created"`
-	State   struct {
-		Status   string `json:"Status"`
-		ExitCode int    `json:"ExitCode"`
-		Health   *struct {
+	Name         string `json:"Name"`
+	Created      string `json:"Created"`
+	RestartCount int    `json:"RestartCount"`
+	State        struct {
+		Status    string `json:"Status"`
+		ExitCode  int    `json:"ExitCode"`
+		OOMKilled bool   `json:"OOMKilled"`
+		Health    *struct {
 			Status        string `json:"Status"`
 			FailingStreak int    `json:"FailingStreak"`
 		} `json:"Health"`
@@ -32,6 +34,10 @@ type socketInspectData struct {
 		RestartPolicy struct {
 			Name string `json:"Name"`
 		} `json:"RestartPolicy"`
+		Memory     int64  `json:"Memory"`
+		NanoCPUs   int64  `json:"NanoCpus"`
+		CPUQuota   int64  `json:"CpuQuota"`
+		CpusetCPUs string `json:"CpusetCpus"`
 	} `json:"HostConfig"`
 	NetworkSettings struct {
 		IPAddress  string `json:"IPAddress"`
@@ -88,6 +94,13 @@ func getContainerDetailViaSocket(sockPath, containerID string) (types.ContainerD
 	detail.Created = data.Created
 	detail.State = data.State.Status
 	detail.Status = fmt.Sprintf("%s (ExitCode: %d)", data.State.Status, data.State.ExitCode)
+	detail.ExitCode = data.State.ExitCode
+	detail.OOMKilled = data.State.OOMKilled
+	detail.RestartCount = data.RestartCount
+	detail.MemoryLimitBytes = data.HostConfig.Memory
+	detail.NanoCPUs = data.HostConfig.NanoCPUs
+	detail.HasCPULimit = data.HostConfig.NanoCPUs > 0 || data.HostConfig.CPUQuota > 0 || strings.TrimSpace(data.HostConfig.CpusetCPUs) != ""
+	detail.LimitsKnown = true
 	if data.State.Health != nil && data.State.Health.Status != "" {
 		detail.Health = types.ParseHealthStatus(data.State.Health.Status)
 	} else {
@@ -152,10 +165,19 @@ func getContainerDetailViaCLI(containerID string) (types.ContainerDetail, error)
 	if name, ok := first["Name"].(string); ok {
 		detail.Name = strings.TrimPrefix(name, "/")
 	}
+	if rc, ok := jsonInt64(first["RestartCount"]); ok {
+		detail.RestartCount = int(rc)
+	}
 	if state, ok := first["State"].(map[string]interface{}); ok {
 		if status, ok := state["Status"].(string); ok {
 			detail.State = status
 			detail.Status = status
+		}
+		if ec, ok := jsonInt64(state["ExitCode"]); ok {
+			detail.ExitCode = int(ec)
+		}
+		if oom, ok := state["OOMKilled"].(bool); ok {
+			detail.OOMKilled = oom
 		}
 		if health, ok := state["Health"].(map[string]interface{}); ok {
 			if hStatus, ok := health["Status"].(string); ok {
@@ -169,6 +191,16 @@ func getContainerDetailViaCLI(containerID string) (types.ContainerDetail, error)
 				detail.RestartPolicy = name
 			}
 		}
+		if mem, ok := jsonInt64(hostConfig["Memory"]); ok {
+			detail.MemoryLimitBytes = mem
+		}
+		if ncpu, ok := jsonInt64Any(hostConfig, "NanoCpus", "NanoCPUs"); ok {
+			detail.NanoCPUs = ncpu
+		}
+		cpuQuota, _ := jsonInt64Any(hostConfig, "CpuQuota", "CPUQuota")
+		cpuset, _ := jsonStringAny(hostConfig, "CpusetCpus", "CpusetCPUs")
+		detail.HasCPULimit = detail.NanoCPUs > 0 || cpuQuota > 0 || strings.TrimSpace(cpuset) != ""
+		detail.LimitsKnown = true
 	}
 	if detail.IP == "" {
 		if netSettings, ok := first["NetworkSettings"].(map[string]interface{}); ok {
@@ -248,4 +280,35 @@ func GetContainerDetail(containerID string) (types.ContainerDetail, error) {
 	}
 
 	return getContainerDetailViaCLI(containerID)
+}
+
+func jsonInt64(v interface{}) (int64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return int64(n), true
+	case int64:
+		return n, true
+	case int:
+		return int64(n), true
+	default:
+		return 0, false
+	}
+}
+
+func jsonInt64Any(m map[string]interface{}, keys ...string) (int64, bool) {
+	for _, k := range keys {
+		if val, ok := jsonInt64(m[k]); ok {
+			return val, true
+		}
+	}
+	return 0, false
+}
+
+func jsonStringAny(m map[string]interface{}, keys ...string) (string, bool) {
+	for _, k := range keys {
+		if s, ok := m[k].(string); ok {
+			return s, true
+		}
+	}
+	return "", false
 }

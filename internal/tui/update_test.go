@@ -559,3 +559,39 @@ func TestUpdate_DiskUsageFetched(t *testing.T) {
 		}
 	})
 }
+
+func TestUpdate_InspectFetchedPropagatesErrorSnippet(t *testing.T) {
+	t.Parallel()
+
+	m := newFastTestModel()
+	m.width = 120
+	m.height = 40
+	m.dockerInfo.Containers = []monitor.ContainerItem{
+		{
+			ID:           "abc123456789",
+			Name:         "api",
+			ErrorSnippet: "listen tcp :8080: bind: address already in use",
+		},
+	}
+
+	res, cmd := m.Update(inspectFetchedMsg{
+		targetID: "abc123456789",
+		detail: monitor.ContainerDetail{
+			ID:     "abc123456789",
+			Name:   "api",
+			State:  "exited",
+			Status: "exited (ExitCode: 1)",
+		},
+	})
+	updated := res.(Model)
+	if cmd != nil {
+		t.Errorf("expected nil cmd on inspectFetchedMsg")
+	}
+	if updated.activeModal != ModalInspect {
+		t.Fatalf("expected ModalInspect open, got %v", updated.activeModal)
+	}
+	view := updated.View()
+	if !strings.Contains(view, "Diagnostics:") || !strings.Contains(view, "Port bind failure") {
+		t.Errorf("expected port conflict diagnostic in rendered inspect modal, got:\n%s", view)
+	}
+}

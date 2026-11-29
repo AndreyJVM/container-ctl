@@ -355,3 +355,87 @@ func TestRenderContainerDetailsCard_SanitizesSecrets(t *testing.T) {
 		t.Errorf("expected masked placeholders in details card:\n%s", view)
 	}
 }
+
+func TestRenderContainerDetailsCard_Diagnostics(t *testing.T) {
+	t.Run("healthy container with limits omits diagnostics noise", func(t *testing.T) {
+		c := testutil.AContainer(
+			testutil.WithID("chealthy1"),
+			testutil.WithName("healthy-api"),
+			testutil.WithState("running", "Up 2 hours (healthy)"),
+			testutil.WithHealth("healthy"),
+		)
+		c.LimitsKnown = true
+		c.MemoryLimitBytes = 512 * 1024 * 1024
+		c.NanoCPUs = 1_000_000_000
+		c.HasCPULimit = true
+
+		view := RenderDocker(DockerContext{
+			DockerInfo: monitor.DockerSummary{Status: "running", Containers: []monitor.ContainerItem{c}},
+			Containers: []monitor.ContainerItem{c},
+			CursorIdx:  0,
+			Width:      120,
+		})
+		testutil.AssertNotContains(t, view, "Diagnostics:")
+		testutil.AssertNotContains(t, view, "attention")
+	})
+
+	t.Run("OOMKilled, restart loop, port conflict, and missing limits render concise diagnostics", func(t *testing.T) {
+		cOOM := testutil.AContainer(
+			testutil.WithID("coom1"),
+			testutil.WithName("oom-worker"),
+			testutil.WithState("exited", "Exited (137) 5 seconds ago"),
+			testutil.WithHealth(""),
+		)
+		cOOM.OOMKilled = true
+		cOOM.ExitCode = 137
+		cOOM.RestartCount = 5
+		cOOM.ErrorSnippet = "listen tcp :8080: bind: address already in use"
+
+		viewOOM := RenderDocker(DockerContext{
+			DockerInfo: monitor.DockerSummary{Status: "running", Containers: []monitor.ContainerItem{cOOM}},
+			Containers: []monitor.ContainerItem{cOOM},
+			CursorIdx:  0,
+			Width:      120,
+		})
+		testutil.AssertContainsAll(t, viewOOM,
+			"1 attention",
+			"(5 restarts)",
+			"Diagnostics:",
+			"OOMKilled",
+			"High restart count (5 restarts)",
+		)
+
+		// Running container missing limits and unhealthy
+		cUnhealthy := testutil.AContainer(
+			testutil.WithID("cunhealthy1"),
+			testutil.WithName("web-bad"),
+			testutil.WithState("running", "Up 1 minute (unhealthy)"),
+			testutil.WithHealth("unhealthy"),
+		)
+		cUnhealthy.LimitsKnown = true
+
+		viewUnhealthy := RenderDocker(DockerContext{
+			DockerInfo: monitor.DockerSummary{Status: "running", Containers: []monitor.ContainerItem{cUnhealthy}},
+			Containers: []monitor.ContainerItem{cUnhealthy},
+			CursorIdx:  0,
+			Width:      120,
+		})
+		testutil.AssertContainsAll(t, viewUnhealthy,
+			"1 attention",
+			"Diagnostics:",
+			"Healthcheck failing",
+			"No memory or CPU limits",
+		)
+
+		// Narrow width resilience check
+		narrow := RenderDocker(DockerContext{
+			DockerInfo: monitor.DockerSummary{Status: "running", Containers: []monitor.ContainerItem{cOOM}},
+			Containers: []monitor.ContainerItem{cOOM},
+			CursorIdx:  0,
+			Width:      40,
+		})
+		if !strings.Contains(narrow, "Diagnostics:") {
+			t.Errorf("expected Diagnostics rendered cleanly even on narrow width")
+		}
+	})
+}

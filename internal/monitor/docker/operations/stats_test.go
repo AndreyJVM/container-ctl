@@ -286,3 +286,32 @@ func TestFetchContainerInspect_ErrorCases(t *testing.T) {
 		}
 	})
 }
+
+func TestFetchContainerInspectMeta_Extended(t *testing.T) {
+	client := newMockHTTPClient(func(req *http.Request) (*http.Response, error) {
+		if strings.Contains(req.URL.Path, "/containers/c-meta/json") {
+			return mockStringResponse(http.StatusOK, `{
+				"RestartCount": 4,
+				"State": {
+					"StartedAt": "2026-11-28T02:00:00Z",
+					"ExitCode": 137,
+					"OOMKilled": true
+				},
+				"HostConfig": {
+					"RestartPolicy": {"Name": "on-failure"},
+					"Memory": 536870912,
+					"NanoCpus": 1500000000
+				}
+			}`), nil
+		}
+		return mockStringResponse(http.StatusNotFound, "not found"), nil
+	})
+
+	meta := FetchContainerInspectMeta(client, "c-meta")
+	if meta.RestartPolicy != "on-failure" || meta.RestartCount != 4 || meta.ExitCode != 137 || !meta.OOMKilled {
+		t.Errorf("unexpected meta state/restart fields: %+v", meta)
+	}
+	if meta.MemoryLimitBytes != 536870912 || meta.NanoCPUs != 1500000000 || !meta.HasCPULimit || !meta.LimitsKnown {
+		t.Errorf("unexpected meta limits: %+v", meta)
+	}
+}

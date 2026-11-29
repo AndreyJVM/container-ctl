@@ -2,7 +2,9 @@ package docker
 
 import (
 	"context"
+	"encoding/json"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -74,13 +76,53 @@ func parseCLIPsOutput(output string) []ContainerItem {
 	return containers
 }
 
+type cliInspectEntry struct {
+	ID           string `json:"Id"`
+	RestartCount int    `json:"RestartCount"`
+	State        struct {
+		ExitCode  int  `json:"ExitCode"`
+		OOMKilled bool `json:"OOMKilled"`
+	} `json:"State"`
+	HostConfig struct {
+		RestartPolicy struct {
+			Name string `json:"Name"`
+		} `json:"RestartPolicy"`
+		Memory     int64  `json:"Memory"`
+		NanoCPUs   int64  `json:"NanoCpus"`
+		CPUQuota   int64  `json:"CpuQuota"`
+		CpusetCPUs string `json:"CpusetCpus"`
+	} `json:"HostConfig"`
+	NetworkSettings struct {
+		Networks map[string]struct {
+			IPAddress string `json:"IPAddress"`
+		} `json:"Networks"`
+	} `json:"NetworkSettings"`
+}
+
+func matchContainerIndexByID(containers []ContainerItem, rawID string) int {
+	trimmed := strings.TrimSpace(rawID)
+	if trimmed == "" {
+		return -1
+	}
+	shortID := trimmed
+	if len(shortID) > 12 {
+		shortID = shortID[:12]
+	}
+	for idx := range containers {
+		if containers[idx].ID == trimmed || containers[idx].ID == shortID || (len(containers[idx].ID) >= 12 && containers[idx].ID[:12] == shortID) {
+			return idx
+		}
+	}
+	return -1
+}
+
 func enrichContainersWithCLIInspect(containers []ContainerItem) {
 	if len(containers) == 0 {
 		return
 	}
 	inspectCtx, inspectCancel := context.WithTimeout(context.Background(), defaultDockerTimeout)
 	defer inspectCancel()
-	inspectArgs := []string{"inspect", "--format", "{{slice .Id 0 12}}|{{.HostConfig.RestartPolicy.Name}}|{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"}
+	inspectArgs := []string{"inspect", "--format", "{{json .}}"}
 	for _, c := range containers {
 		inspectArgs = append(inspectArgs, c.ID)
 	}
@@ -89,25 +131,64 @@ func enrichContainersWithCLIInspect(containers []ContainerItem) {
 		return
 	}
 	for _, line := range strings.Split(strings.TrimSpace(string(insOut)), "\n") {
-		f := strings.Split(line, "|")
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "{") {
+			var entry cliInspectEntry
+			if err := json.Unmarshal([]byte(trimmed), &entry); err != nil {
+				continue
+			}
+			idx := matchContainerIndexByID(containers, entry.ID)
+			if idx < 0 {
+				continue
+			}
+			containers[idx].RestartPolicy = entry.HostConfig.RestartPolicy.Name
+			containers[idx].RestartCount = entry.RestartCount
+			containers[idx].ExitCode = entry.State.ExitCode
+			containers[idx].OOMKilled = entry.State.OOMKilled
+			containers[idx].MemoryLimitBytes = entry.HostConfig.Memory
+			containers[idx].NanoCPUs = entry.HostConfig.NanoCPUs
+			containers[idx].HasCPULimit = entry.HostConfig.NanoCPUs > 0 || entry.HostConfig.CPUQuota > 0 || strings.TrimSpace(entry.HostConfig.CpusetCPUs) != ""
+			containers[idx].LimitsKnown = true
+
+			if containers[idx].IPAddress == "" && len(entry.NetworkSettings.Networks) > 0 {
+				netNames := make([]string, 0, len(entry.NetworkSettings.Networks))
+				for n := range entry.NetworkSettings.Networks {
+					netNames = append(netNames, n)
+				}
+				sort.Strings(netNames)
+				var ips []string
+				for _, n := range netNames {
+					if ip := strings.TrimSpace(entry.NetworkSettings.Networks[n].IPAddress); ip != "" {
+						ips = append(ips, ip)
+					}
+				}
+				if len(ips) > 0 {
+					containers[idx].IPAddress = strings.Join(ips, ", ")
+				}
+			}
+			continue
+		}
+
+		f := strings.Split(trimmed, "|")
 		if len(f) >= 3 {
-			cID := strings.TrimSpace(f[0])
+			idx := matchContainerIndexByID(containers, f[0])
+			if idx < 0 {
+				continue
+			}
 			rPolicy := strings.TrimSpace(f[1])
 			ips := strings.Fields(f[2])
-			for idx := range containers {
-				if containers[idx].ID == cID {
-					containers[idx].RestartPolicy = rPolicy
-					if len(ips) > 0 && containers[idx].IPAddress == "" {
-						containers[idx].IPAddress = strings.Join(ips, ", ")
-					}
-					break
-				}
+			containers[idx].RestartPolicy = rPolicy
+			if len(ips) > 0 && containers[idx].IPAddress == "" {
+				containers[idx].IPAddress = strings.Join(ips, ", ")
 			}
 		}
 	}
 	for idx := range containers {
 		failed, _ := IsContainerFailed(containers[idx].State, containers[idx].Status)
-		if failed || containers[idx].Health == HealthStatusUnhealthy {
+		if failed || containers[idx].State == "restarting" || containers[idx].Health == HealthStatusUnhealthy || containers[idx].OOMKilled {
 			if logs, err := GetContainerLogs(containers[idx].ID, 3); err == nil && logs != "" {
 				containers[idx].ErrorSnippet = CleanLogSnippet(logs, 3)
 			}

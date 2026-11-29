@@ -98,15 +98,34 @@ func FetchContainerStats(client *http.Client, containerID string) types.Containe
 	return CalculateContainerStats(s)
 }
 
+// ContainerInspectMeta holds lightweight runtime metadata extracted from container inspect JSON.
+type ContainerInspectMeta struct {
+	RestartPolicy    string
+	StartedAt        string
+	RestartCount     int
+	ExitCode         int
+	OOMKilled        bool
+	MemoryLimitBytes int64
+	NanoCPUs         int64
+	HasCPULimit      bool
+	LimitsKnown      bool
+}
+
 // FetchContainerInspect reads a compact set of container metadata through the socket.
 func FetchContainerInspect(client *http.Client, containerID string) (restartPolicy, startedAt string) {
+	meta := FetchContainerInspectMeta(client, containerID)
+	return meta.RestartPolicy, meta.StartedAt
+}
+
+// FetchContainerInspectMeta reads compact runtime, limit, and restart metadata through the socket.
+func FetchContainerInspectMeta(client *http.Client, containerID string) ContainerInspectMeta {
 	ctx, cancel := context.WithTimeout(context.Background(), containerStatsTimeout)
 	defer cancel()
 
 	endpoint := fmt.Sprintf("http://localhost/containers/%s/json", url.PathEscape(containerID))
 	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if err != nil {
-		return "", ""
+		return ContainerInspectMeta{}
 	}
 
 	resp, err := client.Do(req)
@@ -114,20 +133,27 @@ func FetchContainerInspect(client *http.Client, containerID string) (restartPoli
 		if resp != nil && resp.Body != nil {
 			_ = resp.Body.Close()
 		}
-		return "", ""
+		return ContainerInspectMeta{}
 	}
 	defer func() {
 		_ = resp.Body.Close()
 	}()
 
 	var data struct {
-		HostConfig struct {
+		RestartCount int `json:"RestartCount"`
+		HostConfig   struct {
 			RestartPolicy struct {
 				Name string `json:"Name"`
 			} `json:"RestartPolicy"`
+			Memory     int64  `json:"Memory"`
+			NanoCPUs   int64  `json:"NanoCpus"`
+			CPUQuota   int64  `json:"CpuQuota"`
+			CpusetCPUs string `json:"CpusetCpus"`
 		} `json:"HostConfig"`
 		State struct {
 			StartedAt string `json:"StartedAt"`
+			ExitCode  int    `json:"ExitCode"`
+			OOMKilled bool   `json:"OOMKilled"`
 		} `json:"State"`
 	}
 
@@ -136,9 +162,20 @@ func FetchContainerInspect(client *http.Client, containerID string) (restartPoli
 		if t, err := time.Parse(time.RFC3339Nano, started); err == nil && !t.IsZero() {
 			started = t.Local().Format("2006-01-02 15:04:05")
 		}
-		return data.HostConfig.RestartPolicy.Name, started
+		hasCPULimit := data.HostConfig.NanoCPUs > 0 || data.HostConfig.CPUQuota > 0 || strings.TrimSpace(data.HostConfig.CpusetCPUs) != ""
+		return ContainerInspectMeta{
+			RestartPolicy:    data.HostConfig.RestartPolicy.Name,
+			StartedAt:        started,
+			RestartCount:     data.RestartCount,
+			ExitCode:         data.State.ExitCode,
+			OOMKilled:        data.State.OOMKilled,
+			MemoryLimitBytes: data.HostConfig.Memory,
+			NanoCPUs:         data.HostConfig.NanoCPUs,
+			HasCPULimit:      hasCPULimit,
+			LimitsKnown:      true,
+		}
 	}
-	return "", ""
+	return ContainerInspectMeta{}
 }
 
 // GetContainerStats retrieves metrics for a single container.

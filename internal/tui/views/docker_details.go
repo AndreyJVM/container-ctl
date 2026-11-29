@@ -230,6 +230,21 @@ func renderContainerDetailsCard(ctx *DockerContext, s *strings.Builder) {
 			restartDisplay = theme.CyanStyle.Render(restartDisplay)
 		}
 	}
+	if sel.RestartCount > 0 {
+		unit := "restarts"
+		if sel.RestartCount == 1 {
+			unit = "restart"
+		}
+		countStr := fmt.Sprintf("(%d %s)", sel.RestartCount, unit)
+		switch {
+		case sel.RestartCount >= monitor.HighRestartCriticalThreshold:
+			restartDisplay += "  " + theme.RedStyle.Render(countStr)
+		case sel.RestartCount >= monitor.HighRestartWarningThreshold:
+			restartDisplay += "  " + theme.YellowStyle.Render(countStr)
+		default:
+			restartDisplay += "  " + theme.DimStyle.Render(countStr)
+		}
+	}
 	s.WriteString(renderDetailRow("Restart Policy:", restartDisplay))
 
 	// 4. Ports & Localhost URLs
@@ -315,7 +330,41 @@ func renderContainerDetailsCard(ctx *DockerContext, s *strings.Builder) {
 		s.WriteString(renderDetailRow("Compose:", composeDisplay))
 	}
 
+	// 9. Local Diagnostics (compact, bounded, secret-free)
+	if findings := monitor.DiagnoseContainer(sel); len(findings) > 0 {
+		maxLen := max(20, cardWidth-detailColWidth-8)
+		const maxDetailDiagnostics = 2
+		shown := min(len(findings), maxDetailDiagnostics)
+		for idx := 0; idx < shown; idx++ {
+			f := findings[idx]
+			label := ""
+			if idx == 0 {
+				label = "Diagnostics:"
+			}
+			text := f.Summary
+			if len(findings) == 1 && f.Hint != "" {
+				text = f.Summary + " — " + f.Hint
+			}
+			if idx == shown-1 && len(findings) > maxDetailDiagnostics {
+				text = fmt.Sprintf("%s (+%d more)", text, len(findings)-maxDetailDiagnostics)
+			}
+			text = components.Truncate(text, maxLen)
+			s.WriteString(renderDetailRow(label, styleDiagnosticSummary(f.Severity, text)))
+		}
+	}
+
 	s.WriteString("  " + theme.CyanStyle.Render("└"+strings.Repeat("─", cardWidth-2)+"┘") + "\n")
+}
+
+func styleDiagnosticSummary(sev monitor.DiagnosticSeverity, text string) string {
+	switch sev {
+	case monitor.SeverityCritical:
+		return theme.RedStyle.Render("▲ " + text)
+	case monitor.SeverityWarning:
+		return theme.YellowStyle.Render("! " + text)
+	default:
+		return theme.CyanStyle.Render("• " + text)
+	}
 }
 
 func formatContainerStatus(state, health string, rawStatus ...string) (string, lipgloss.Style) {

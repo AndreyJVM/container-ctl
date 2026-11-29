@@ -351,3 +351,62 @@ func TestGetContainerDetail_CLIFallback_Extended(t *testing.T) {
 		}
 	})
 }
+
+func TestGetContainerDetail_DiagnosticMetadata(t *testing.T) {
+	origFinder := engine.DockerSocketFinder
+	origFactory := engine.SocketClientFactory
+	origRunner := engine.DockerCLIRunner
+	defer func() {
+		engine.DockerSocketFinder = origFinder
+		engine.SocketClientFactory = origFactory
+		engine.DockerCLIRunner = origRunner
+	}()
+
+	t.Run("socket inspect populates OOMKilled, ExitCode, RestartCount, and limits", func(t *testing.T) {
+		engine.DockerSocketFinder = func() string { return "/tmp/mock.sock" }
+		engine.SocketClientFactory = func(_ string) *http.Client {
+			return newMockHTTPClient(func(req *http.Request) (*http.Response, error) {
+				if strings.Contains(req.URL.Path, "/containers/oom-c/json") {
+					return mockStringResponse(http.StatusOK, `{
+						"Name": "/oom-app",
+						"RestartCount": 6,
+						"State": {"Status": "exited", "ExitCode": 137, "OOMKilled": true},
+						"HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}, "Memory": 268435456, "NanoCpus": 0, "CpuQuota": 50000}
+					}`), nil
+				}
+				return mockStringResponse(http.StatusNotFound, "not found"), nil
+			})
+		}
+
+		detail, err := GetContainerDetail("oom-c")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !detail.OOMKilled || detail.ExitCode != 137 || detail.RestartCount != 6 {
+			t.Errorf("unexpected OOM/exit/restart fields: %+v", detail)
+		}
+		if detail.MemoryLimitBytes != 268435456 || !detail.HasCPULimit || !detail.LimitsKnown {
+			t.Errorf("unexpected limit fields: %+v", detail)
+		}
+	})
+
+	t.Run("CLI inspect populates diagnostic metadata and handles Podman NanoCPUs casing", func(t *testing.T) {
+		engine.DockerSocketFinder = func() string { return "" }
+		engine.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+			return []byte(`[{
+				"Name": "/podman-c",
+				"RestartCount": 3,
+				"State": {"Status": "running", "ExitCode": 0, "OOMKilled": false},
+				"HostConfig": {"RestartPolicy": {"Name": "always"}, "Memory": 0, "NanoCPUs": 2000000000}
+			}]`), nil
+		}
+
+		detail, err := GetContainerDetail("podman-c")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if detail.RestartCount != 3 || detail.NanoCPUs != 2000000000 || !detail.HasCPULimit || !detail.LimitsKnown || detail.MemoryLimitBytes != 0 {
+			t.Errorf("unexpected CLI diagnostic metadata: %+v", detail)
+		}
+	})
+}

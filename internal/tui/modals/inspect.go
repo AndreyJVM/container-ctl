@@ -58,15 +58,48 @@ func BuildInspectLines(d monitor.ContainerDetail) []string {
 	if restartVal == "" {
 		restartVal = "none"
 	}
+	restartDisplay := theme.CyanStyle.Render(restartVal)
+	if d.RestartCount > 0 {
+		restartDisplay += theme.DimStyle.Render(fmt.Sprintf(" (Restarts: %d)", d.RestartCount))
+	}
 	lines = append(lines, fmt.Sprintf("%s %s    %s %s",
 		theme.DimStyle.Render("Created:"), d.Created,
-		theme.DimStyle.Render("Restart Policy:"), theme.CyanStyle.Render(restartVal),
+		theme.DimStyle.Render("Restart Policy:"), restartDisplay,
 	))
+	if d.LimitsKnown {
+		memLimitStr := "unlimited"
+		if d.MemoryLimitBytes > 0 {
+			memLimitStr = monitor.FormatBytes(d.MemoryLimitBytes)
+		}
+		cpuLimitStr := "unlimited"
+		if d.NanoCPUs > 0 {
+			cpuLimitStr = fmt.Sprintf("%.2f cores", float64(d.NanoCPUs)/1e9)
+		} else if d.HasCPULimit {
+			cpuLimitStr = "configured"
+		}
+		lines = append(lines, fmt.Sprintf("%s %s    %s %s",
+			theme.DimStyle.Render("Memory Limit:"), memLimitStr,
+			theme.DimStyle.Render("CPU Limit:"), cpuLimitStr,
+		))
+	}
 	lines = append(lines, fmt.Sprintf("%s %s    %s %s",
 		theme.DimStyle.Render("IP Address:"), theme.BoldStyle.Render(d.IP),
 		theme.DimStyle.Render("Gateway:"), d.Gateway,
 	))
 	lines = append(lines, fmt.Sprintf("%s %s", theme.DimStyle.Render("Command:"), components.Truncate(components.MaskSensitiveText(d.Command), 60)))
+
+	if findings := monitor.DiagnoseContainerDetail(d); len(findings) > 0 {
+		lines = append(lines, "")
+		lines = append(lines, theme.BoldStyle.Render("Diagnostics:"))
+		for _, f := range findings {
+			badge := formatInspectDiagnosticBadge(f.Severity)
+			msg := f.Summary
+			if f.Hint != "" {
+				msg = f.Summary + " — " + f.Hint
+			}
+			lines = append(lines, fmt.Sprintf(" • %s %s", badge, components.Truncate(msg, 78)))
+		}
+	}
 
 	if len(d.Mounts) > 0 {
 		lines = append(lines, "")
@@ -85,6 +118,17 @@ func BuildInspectLines(d monitor.ContainerDetail) []string {
 	}
 
 	return lines
+}
+
+func formatInspectDiagnosticBadge(sev monitor.DiagnosticSeverity) string {
+	switch sev {
+	case monitor.SeverityCritical:
+		return theme.RedStyle.Render("[CRIT]")
+	case monitor.SeverityWarning:
+		return theme.YellowStyle.Render("[WARN]")
+	default:
+		return theme.CyanStyle.Render("[INFO]")
+	}
 }
 
 // BuildNetworkInspectLines converts network data and inspect JSON into structured display lines.

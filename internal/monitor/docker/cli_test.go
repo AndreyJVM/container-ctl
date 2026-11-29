@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -100,6 +101,34 @@ func TestEnrichContainersWithCLIInspect(t *testing.T) {
 		}
 		if containers[1].ErrorSnippet == "" {
 			t.Errorf("expected error snippet for failed container c2")
+		}
+	})
+
+	t.Run("structured json inspect lines populate OOMKilled, RestartCount, ExitCode, and limits", func(t *testing.T) {
+		DockerCLIRunner = func(_ context.Context, args ...string) ([]byte, error) {
+			if len(args) > 0 && args[0] == "inspect" {
+				return []byte(`{"Id":"abc123456789ffff","RestartCount":5,"State":{"ExitCode":137,"OOMKilled":true},"HostConfig":{"RestartPolicy":{"Name":"on-failure"},"Memory":536870912,"NanoCpus":1000000000},"NetworkSettings":{"Networks":{"net1":{"IPAddress":"10.1.0.2"}}}}`), nil
+			}
+			if len(args) > 0 && args[0] == "logs" {
+				return []byte("listen tcp :8080: bind: address already in use"), nil
+			}
+			return nil, nil
+		}
+
+		containers := []ContainerItem{
+			{ID: "abc123456789", State: "exited", Status: "Exited (137) 5 seconds ago"},
+		}
+		enrichContainersWithCLIInspect(containers)
+
+		c := containers[0]
+		if c.RestartPolicy != "on-failure" || c.RestartCount != 5 || c.ExitCode != 137 || !c.OOMKilled {
+			t.Errorf("unexpected diagnostic metadata: %+v", c)
+		}
+		if c.MemoryLimitBytes != 536870912 || c.NanoCPUs != 1000000000 || !c.HasCPULimit || !c.LimitsKnown {
+			t.Errorf("unexpected limits metadata: %+v", c)
+		}
+		if c.IPAddress != "10.1.0.2" || !strings.Contains(c.ErrorSnippet, "address already in use") {
+			t.Errorf("unexpected IP or ErrorSnippet: IP=%q Err=%q", c.IPAddress, c.ErrorSnippet)
 		}
 	})
 }

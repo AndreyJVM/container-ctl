@@ -260,7 +260,11 @@ func renderDockerHeader(ctx *DockerContext, s *strings.Builder) {
 	if total > 0 {
 		var runningCount, stoppedCount, failedCount int
 		for _, c := range ctx.DockerInfo.Containers {
-			if failed, _ := monitor.IsContainerFailed(c.State, c.Status); failed || c.Health == monitor.HealthStatusUnhealthy {
+			if failed, _ := monitor.IsContainerFailed(c.State, c.Status); failed ||
+				c.Health == monitor.HealthStatusUnhealthy ||
+				c.OOMKilled ||
+				c.State == "restarting" ||
+				c.RestartCount >= monitor.HighRestartWarningThreshold {
 				failedCount++
 			} else if c.State == "running" {
 				runningCount++

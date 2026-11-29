@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"strings"
 
 	"github.com/AndreyJVM/container-ctl/internal/tui/actions"
 	tea "github.com/charmbracelet/bubbletea"
@@ -154,7 +155,18 @@ func (m Model) handleInspectFetched(msg inspectFetchedMsg) (tea.Model, tea.Cmd) 
 		m.showToast("Inspect error: " + msg.err.Error())
 		return m, nil
 	}
-	m.inspectTarget = msg.detail
+	detail := msg.detail
+	if detail.ErrorSnippet == "" && msg.targetID != "" {
+		for _, c := range m.dockerInfo.Containers {
+			if c.ID == msg.targetID || (len(msg.targetID) >= 12 && strings.HasPrefix(c.ID, msg.targetID[:12])) {
+				if c.ErrorSnippet != "" {
+					detail.ErrorSnippet = c.ErrorSnippet
+				}
+				break
+			}
+		}
+	}
+	m.inspectTarget = detail
 	m.inspectCustomTitle = msg.customTitle
 	m.inspectCustomLines = msg.customLines
 	m.inspectCopyID = msg.copyID

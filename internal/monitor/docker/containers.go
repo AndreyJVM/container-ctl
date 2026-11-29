@@ -176,19 +176,26 @@ func enrichContainersWithSocketMetrics(client *http.Client, containers []Contain
 				containers[idx].BlockWriteBytes = stats.BlockWriteBytes
 			}
 
+			meta := operations.FetchContainerInspectMeta(client, cID)
+			if meta.RestartPolicy != "" {
+				containers[idx].RestartPolicy = meta.RestartPolicy
+			}
+			if meta.StartedAt != "" {
+				containers[idx].StartedAt = meta.StartedAt
+			}
+			containers[idx].RestartCount = meta.RestartCount
+			containers[idx].ExitCode = meta.ExitCode
+			containers[idx].OOMKilled = meta.OOMKilled
+			containers[idx].MemoryLimitBytes = meta.MemoryLimitBytes
+			containers[idx].NanoCPUs = meta.NanoCPUs
+			containers[idx].HasCPULimit = meta.HasCPULimit
+			containers[idx].LimitsKnown = meta.LimitsKnown
+
 			failed, _ := IsContainerFailed(state, containers[idx].Status)
-			if failed || containers[idx].Health == HealthStatusUnhealthy {
+			if failed || state == "restarting" || containers[idx].Health == HealthStatusUnhealthy || meta.OOMKilled {
 				if rawLogs, err := GetContainerLogs(cID, 3); err == nil && rawLogs != "" {
 					containers[idx].ErrorSnippet = CleanLogSnippet(rawLogs, 3)
 				}
-			}
-
-			rp, started := operations.FetchContainerInspect(client, cID)
-			if rp != "" {
-				containers[idx].RestartPolicy = rp
-			}
-			if started != "" {
-				containers[idx].StartedAt = started
 			}
 		}(i, containers[i].ID, containers[i].State)
 	}
