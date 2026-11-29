@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/AndreyJVM/container-ctl/internal/monitor"
+	"github.com/AndreyJVM/container-ctl/internal/tui/actions"
+	"github.com/AndreyJVM/container-ctl/internal/tui/components"
 	"github.com/AndreyJVM/container-ctl/internal/tui/modals"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -380,29 +382,37 @@ func (m Model) handleLogsModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.logsScroll = max(0, total-18)
 		return m, nil
 
-	case "y", "Y":
-		if len(m.logsLines) == 0 {
-			m.showToast("No logs to copy")
-			return m, nil
-		}
-		linesToCopy := m.logsLines
-		if strings.TrimSpace(m.logsFilterQuery) != "" {
-			lm := m.getLogsMatcher()
-			var filtered []string
-			for _, l := range m.logsLines {
-				if lm.Match(l) {
-					filtered = append(filtered, l)
-				}
-			}
-			linesToCopy = filtered
-		}
+	case "y", "Y", "s", "S":
+		linesToCopy := m.filteredLogLines()
 		if len(linesToCopy) == 0 {
-			m.showToast("No matching logs to copy")
+			if strings.TrimSpace(m.logsFilterQuery) != "" {
+				m.showToast("No matching logs to copy")
+			} else {
+				m.showToast("No logs to copy")
+			}
 			return m, nil
 		}
-		text := strings.Join(linesToCopy, "\n")
-		m.copyToClipboard(text)
+		sanitizedLines, res := components.SanitizeLines(linesToCopy, components.DefaultAISafeOptions())
+		m.copySanitizedToClipboard("log", len(sanitizedLines), res)
 		return m, nil
+
+	case "w", "W":
+		linesToExport := m.filteredLogLines()
+		if len(linesToExport) == 0 {
+			if strings.TrimSpace(m.logsFilterQuery) != "" {
+				m.showToast("No matching logs to export")
+			} else {
+				m.showToast("No logs to export")
+			}
+			return m, nil
+		}
+		_, res := components.SanitizeLines(linesToExport, components.DefaultAISafeOptions())
+		safeTarget := components.SanitizeText(m.logsTargetName, components.DefaultAISafeOptions()).Text
+		if safeTarget == "" {
+			safeTarget = m.logsTargetID
+		}
+		m.showToast("Exporting sanitized logs...")
+		return m, actions.ExportSanitized(safeTarget, "logs", res.Text, res.Summary())
 
 	case "r", "R":
 		if m.logsTargetID == "" {
@@ -418,6 +428,54 @@ func (m Model) handleLogsModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+func (m Model) filteredLogLines() []string {
+	if len(m.logsLines) == 0 {
+		return nil
+	}
+	if strings.TrimSpace(m.logsFilterQuery) == "" {
+		return m.logsLines
+	}
+	lm := m.getLogsMatcher()
+	var filtered []string
+	for _, l := range m.logsLines {
+		if lm.Match(l) {
+			filtered = append(filtered, l)
+		}
+	}
+	return filtered
+}
+
+func (m Model) sanitizedInspectPayload() (string, int, components.SanitizeResult) {
+	var rawLines []string
+	if len(m.inspectCustomLines) > 0 {
+		rawLines = m.inspectCustomLines
+	} else if m.inspectTarget.ID != "" || m.inspectTarget.Name != "" {
+		rawLines = modals.BuildInspectLines(m.inspectTarget)
+	}
+	if len(rawLines) == 0 {
+		return "", 0, components.SanitizeResult{Counts: make(map[components.SanitizeCategory]int)}
+	}
+
+	plainLines := make([]string, len(rawLines))
+	for i, line := range rawLines {
+		plainLines[i] = components.StripANSI(line)
+	}
+	sanitizedLines, res := components.SanitizeLines(plainLines, components.DefaultAISafeOptions())
+
+	target := m.inspectTarget.Name
+	if target == "" {
+		target = m.inspectCopyID
+	}
+	if target == "" {
+		target = m.inspectCustomTitle
+	}
+	if target == "" {
+		target = "inspect"
+	}
+	safeTarget := components.SanitizeText(target, components.DefaultAISafeOptions()).Text
+	return safeTarget, len(sanitizedLines), res
 }
 
 func (m Model) handleInspectModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -466,6 +524,24 @@ func (m Model) handleInspectModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.copyToClipboard(targetToCopy)
 		}
 		return m, nil
+
+	case "s", "S":
+		_, lineCount, res := m.sanitizedInspectPayload()
+		if lineCount == 0 {
+			m.showToast("Nothing to copy")
+			return m, nil
+		}
+		m.copySanitizedToClipboard("inspect", lineCount, res)
+		return m, nil
+
+	case "w", "W":
+		target, lineCount, res := m.sanitizedInspectPayload()
+		if lineCount == 0 {
+			m.showToast("Nothing to export")
+			return m, nil
+		}
+		m.showToast("Exporting sanitized inspect...")
+		return m, actions.ExportSanitized(target, "inspect", res.Text, res.Summary())
 	}
 	return m, nil
 }

@@ -99,9 +99,9 @@ func RenderLogsWithMatcher(lines []string, scroll int, targetName, targetID stri
 	}
 
 	if filterQuery != "" {
-		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render(fmt.Sprintf("[Lines %d-%d of %d matches (total %d lines)]", start+1, end, len(displayLines), len(lines)))))
+		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render(fmt.Sprintf("[Lines %d-%d of %d matches (total %d lines)] ([y/s] AI-safe copy, [w] Export)", start+1, end, len(displayLines), len(lines)))))
 	} else {
-		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render(fmt.Sprintf("[Lines %d-%d of %d] (scroll ↑/↓/PgUp/PgDn, [/] Search, [Esc] Clear filter, [q] Close)", start+1, end, len(lines)))))
+		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render(fmt.Sprintf("[Lines %d-%d of %d] (scroll ↑/↓/PgUp/PgDn, [/] Search, [y/s] Safe copy, [w] Export, [q] Close)", start+1, end, len(lines)))))
 	}
 
 	return theme.BoxStyle.Render(s.String())

@@ -2,7 +2,9 @@ package tui
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -10,6 +12,7 @@ import (
 	"github.com/AndreyJVM/container-ctl/internal/clipboard"
 	"github.com/AndreyJVM/container-ctl/internal/monitor"
 	"github.com/AndreyJVM/container-ctl/internal/testutil"
+	"github.com/AndreyJVM/container-ctl/internal/tui/actions"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -1646,4 +1649,151 @@ func TestDirectViewerModalHandlers(t *testing.T) {
 			t.Errorf("expected countFilteredLogs=2, got %d", m.countFilteredLogs())
 		}
 	})
+}
+
+func decodeOSC52Payload(t *testing.T, seq string) string {
+	t.Helper()
+	const prefix = "\x1b]52;c;"
+	start := strings.Index(seq, prefix)
+	if start < 0 {
+		t.Fatalf("missing OSC 52 prefix in %q", seq)
+	}
+	rest := seq[start+len(prefix):]
+	end := strings.IndexByte(rest, '\x07')
+	if end < 0 {
+		t.Fatalf("missing OSC 52 terminator in %q", seq)
+	}
+	raw, err := base64.StdEncoding.DecodeString(rest[:end])
+	if err != nil {
+		t.Fatalf("decode OSC 52 base64: %v", err)
+	}
+	return string(raw)
+}
+
+func TestModalLogs_SanitizedCopyAndExport(t *testing.T) {
+	defer clipboard.TestLock()()
+	var buf bytes.Buffer
+	origWriter := clipboard.GetOutputWriter()
+	clipboard.SetOutputWriter(&buf)
+	defer func() { clipboard.SetOutputWriter(origWriter) }()
+
+	m := newFastTestModel()
+	m.activeModal = ModalLogs
+	m.logsTargetName = "api-server"
+	m.logsTargetID = "c123"
+	m.logsLines = []string{
+		"Authorization: Bearer super_secret_tok_999 from 10.10.20.30",
+		"Config loaded from /home/deployuser/app/cfg.yaml",
+	}
+
+	// Copy with 'y' sanitizes secrets, IPs, and user paths without echoing raw text in toast
+	res, _ := m.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	updated := res.(Model)
+	copied := decodeOSC52Payload(t, buf.String())
+	for _, leak := range []string{"super_secret_tok_999", "10.10.20.30", "deployuser"} {
+		if strings.Contains(copied, leak) {
+			t.Errorf("copied logs leaked %q: %q", leak, copied)
+		}
+		if strings.Contains(updated.actionMessage, leak) {
+			t.Errorf("toast leaked %q: %q", leak, updated.actionMessage)
+		}
+	}
+	if !strings.Contains(copied, "<SECRET_1>") || !strings.Contains(copied, "<IP_1>") || !strings.Contains(copied, "<USER_1>") {
+		t.Errorf("expected sanitized placeholders in copied logs, got %q", copied)
+	}
+	if !strings.Contains(updated.actionMessage, "Copied 2 sanitized log line(s)") {
+		t.Errorf("unexpected copy toast: %q", updated.actionMessage)
+	}
+
+	// Copy with 's' also works as explicit safe copy
+	buf.Reset()
+	res, _ = updated.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	updated = res.(Model)
+	if !strings.Contains(decodeOSC52Payload(t, buf.String()), "<IP_1>") {
+		t.Errorf("expected sanitized payload on 's'")
+	}
+
+	// Export with 'w' produces async tea.Cmd writing 0o600 sanitized file
+	exportBase := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", exportBase)
+	res, cmd := updated.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}})
+	updated = res.(Model)
+	if cmd == nil {
+		t.Fatalf("expected non-nil export cmd on 'w'")
+	}
+	exportMsg := cmd().(actions.ExportResultMsg)
+	if exportMsg.Err != nil {
+		t.Fatalf("unexpected export err: %v", exportMsg.Err)
+	}
+	data, err := os.ReadFile(exportMsg.Path)
+	if err != nil {
+		t.Fatalf("read exported file: %v", err)
+	}
+	for _, leak := range []string{"super_secret_tok_999", "10.10.20.30", "deployuser"} {
+		if strings.Contains(string(data), leak) {
+			t.Errorf("exported logs leaked %q in:\n%s", leak, string(data))
+		}
+	}
+
+	// Feed ExportResultMsg back through Update
+	res, _ = updated.Update(exportMsg)
+	updated = res.(Model)
+	if !strings.Contains(updated.actionMessage, "Exported ") {
+		t.Errorf("expected Exported toast, got %q", updated.actionMessage)
+	}
+}
+
+func TestModalInspect_SanitizedCopyAndExport(t *testing.T) {
+	defer clipboard.TestLock()()
+	var buf bytes.Buffer
+	origWriter := clipboard.GetOutputWriter()
+	clipboard.SetOutputWriter(&buf)
+	defer func() { clipboard.SetOutputWriter(origWriter) }()
+
+	m := newFastTestModel()
+	m.activeModal = ModalInspect
+	m.inspectTarget = monitor.ContainerDetail{
+		ID:      "c123456789abcdef",
+		Name:    "worker",
+		Image:   "worker:latest",
+		IP:      "172.18.0.5",
+		Gateway: "172.18.0.1",
+		Command: "app --token my_cli_tok_123",
+		Mounts:  []string{"/home/opsadmin/data -> /data (rw)"},
+		Env:     []string{"DB_URL=postgres://opsadmin:pg_pw_42@10.0.0.9:5432/app"},
+	}
+
+	// 's' copies sanitized inspect without ANSI codes or leaks
+	res, _ := m.handleInspectModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	updated := res.(Model)
+	copied := decodeOSC52Payload(t, buf.String())
+	if strings.Contains(copied, "\x1b[") {
+		t.Errorf("expected ANSI stripped from sanitized inspect copy: %q", copied)
+	}
+	for _, leak := range []string{"172.18.0.5", "172.18.0.1", "my_cli_tok_123", "opsadmin", "pg_pw_42", "10.0.0.9"} {
+		if strings.Contains(copied, leak) {
+			t.Errorf("sanitized inspect copy leaked %q in:\n%s", leak, copied)
+		}
+	}
+	if !strings.Contains(updated.actionMessage, "Copied ") || !strings.Contains(updated.actionMessage, "sanitized inspect line(s)") {
+		t.Errorf("unexpected inspect safe copy toast: %q", updated.actionMessage)
+	}
+
+	// 'w' exports sanitized inspect asynchronously
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	_, cmd := updated.handleInspectModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}})
+	if cmd == nil {
+		t.Fatalf("expected non-nil export cmd on 'w' in ModalInspect")
+	}
+	exportMsg := cmd().(actions.ExportResultMsg)
+	if exportMsg.Err != nil {
+		t.Fatalf("unexpected inspect export err: %v", exportMsg.Err)
+	}
+	data, err := os.ReadFile(exportMsg.Path)
+	if err != nil {
+		t.Fatalf("read exported inspect file: %v", err)
+	}
+	if !strings.Contains(string(data), "# Kind: inspect") || strings.Contains(string(data), "172.18.0.5") {
+		t.Errorf("unexpected inspect export contents:\n%s", string(data))
+	}
 }

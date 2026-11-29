@@ -114,12 +114,15 @@ func RenderFooter(ctx FooterContext) string {
 		} else if ctx.ActiveModal == "logs" {
 			content = theme.BoldStyle.Render("[/]") + " Search  |  " +
 				theme.BoldStyle.Render("[r]") + " Refresh  |  " +
-				theme.BoldStyle.Render("[y]") + " Copy  |  " +
+				theme.BoldStyle.Render("[y]") + "/" + theme.BoldStyle.Render("[s]") + " Safe Copy  |  " +
+				theme.BoldStyle.Render("[w]") + " Export  |  " +
 				theme.BoldStyle.Render("[g/G]") + " Top/End  |  " +
 				theme.BoldStyle.Render("[↑ / ↓ / PgUp / PgDn]") + " Scroll  |  " +
 				theme.BoldStyle.Render("[Esc / Q]") + " Close"
 		} else {
 			content = theme.BoldStyle.Render("[y]") + " Copy  |  " +
+				theme.BoldStyle.Render("[s]") + " Safe Copy  |  " +
+				theme.BoldStyle.Render("[w]") + " Export  |  " +
 				theme.BoldStyle.Render("[g/G]") + " Top/End  |  " +
 				theme.BoldStyle.Render("[↑ / ↓ / PgUp / PgDn]") + " Scroll  |  " +
 				theme.BoldStyle.Render("[Esc / Q]") + " Close"

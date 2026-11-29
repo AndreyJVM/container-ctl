@@ -180,12 +180,12 @@ func TestRenderFooter_Modals(t *testing.T) {
 		{
 			name:         "generic logs modal scroll and close",
 			ctx:          FooterContext{ActiveModal: "logs", Width: 80},
-			wantContains: []string{"Search", "[r]", "Refresh", "[y]", "Copy", "[g/G]", "Top/End", "[Esc / Q]", "Close", "[↑ / ↓ / PgUp / PgDn]", "Scroll"},
+			wantContains: []string{"Search", "[r]", "Refresh", "[y]", "[s]", "Safe Copy", "[w]", "Export", "[g/G]", "Top/End", "[Esc / Q]", "Close", "[↑ / ↓ / PgUp / PgDn]", "Scroll"},
 		},
 		{
 			name:         "generic inspect modal scroll and close",
 			ctx:          FooterContext{ActiveModal: "inspect", Width: 80},
-			wantContains: []string{"[y]", "Copy", "[g/G]", "Top/End", "[Esc / Q]", "Close", "[↑ / ↓ / PgUp / PgDn]", "Scroll"},
+			wantContains: []string{"[y]", "Copy", "[s]", "Safe Copy", "[w]", "Export", "[g/G]", "Top/End", "[Esc / Q]", "Close", "[↑ / ↓ / PgUp / PgDn]", "Scroll"},
 		},
 		{
 			name:         "swarm scale modal adjust and apply",

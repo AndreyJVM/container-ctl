@@ -321,7 +321,7 @@ func RenderInspectLines(title string, lines []string, scrollOpts ...int) string 
 		for i := start; i < end; i++ {
 			s.WriteString("  " + lines[i] + "\n")
 		}
-		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render(fmt.Sprintf("[Lines %d-%d of %d] (scroll ↑/↓/PgUp/PgDn, [y] Copy ID)", start+1, end, len(lines)))))
+		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render(fmt.Sprintf("[Lines %d-%d of %d] (scroll ↑/↓/PgUp/PgDn, [y] Copy ID, [s] Safe copy, [w] Export)", start+1, end, len(lines)))))
 	}
 
 	return theme.BoxStyle.Render(s.String())

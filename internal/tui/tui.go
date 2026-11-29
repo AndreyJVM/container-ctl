@@ -1,8 +1,10 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
+	"strings"
 	"sync"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/AndreyJVM/container-ctl/internal/module"
 	"github.com/AndreyJVM/container-ctl/internal/monitor"
 	"github.com/AndreyJVM/container-ctl/internal/tui/actions"
+	"github.com/AndreyJVM/container-ctl/internal/tui/components"
 	"github.com/AndreyJVM/container-ctl/internal/tui/modals"
 	"github.com/AndreyJVM/container-ctl/internal/tui/shell"
 	tea "github.com/charmbracelet/bubbletea"
@@ -485,10 +488,35 @@ func (m *Model) ShowToast(msg string) {
 
 func (m *Model) copyToClipboard(text string) {
 	if err := clipboard.Write(text); err != nil {
+		if errors.Is(err, clipboard.ErrTextTooLarge) {
+			m.showToast("Clipboard limit (100 KB) exceeded — press [w] to export to file")
+			return
+		}
 		m.showToast(fmt.Sprintf("Clipboard error: %v", err))
-	} else {
-		m.showToast(fmt.Sprintf("Copied to clipboard: %s", text))
+		return
 	}
+	if strings.Contains(text, "\n") {
+		lineCount := strings.Count(text, "\n") + 1
+		m.showToast(fmt.Sprintf("Copied %d lines to clipboard", lineCount))
+		return
+	}
+	if len(text) > 120 {
+		m.showToast(fmt.Sprintf("Copied %d chars to clipboard", len(text)))
+		return
+	}
+	m.showToast(fmt.Sprintf("Copied to clipboard: %s", text))
+}
+
+func (m *Model) copySanitizedToClipboard(kind string, lineCount int, res components.SanitizeResult) {
+	if err := clipboard.Write(res.Text); err != nil {
+		if errors.Is(err, clipboard.ErrTextTooLarge) {
+			m.showToast(fmt.Sprintf("Clipboard limit (100 KB) exceeded (%s) — press [w] to export to file", res.Summary()))
+			return
+		}
+		m.showToast(fmt.Sprintf("Clipboard error: %v", err))
+		return
+	}
+	m.showToast(fmt.Sprintf("Copied %d sanitized %s line(s) (%s)", lineCount, kind, res.Summary()))
 }
 
 // CopyToClipboard writes text to the system clipboard and notifies the user via a toast.

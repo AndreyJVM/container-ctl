@@ -48,6 +48,9 @@ type dataFetchedMsg = actions.DataFetchedMsg
 // actionFinishedMsg is returned upon completion of an async container or compose operation.
 type actionFinishedMsg = actions.FinishedMsg
 
+// exportResultMsg is returned upon completion of an async sanitized file export.
+type exportResultMsg = actions.ExportResultMsg
+
 // logsFetchedMsg is dispatched asynchronously when container or service logs are retrieved.
 type logsFetchedMsg struct {
 	targetName string

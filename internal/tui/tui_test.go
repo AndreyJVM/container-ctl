@@ -1,12 +1,14 @@
 package tui
 
 import (
+	"bytes"
 	"errors"
 	"os/exec"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/AndreyJVM/container-ctl/internal/clipboard"
 	"github.com/AndreyJVM/container-ctl/internal/module"
 	"github.com/AndreyJVM/container-ctl/internal/monitor"
 	"github.com/AndreyJVM/container-ctl/internal/tui/actions"
@@ -883,5 +885,55 @@ func TestModel_FetchAllData_NilRegistry(t *testing.T) {
 	}
 	if m.dockerInfo.Status != "ok" {
 		t.Errorf("expected status 'ok', got %s", m.dockerInfo.Status)
+	}
+}
+
+func TestModel_CopyToClipboard_SafeSummaryAndSizeLimit(t *testing.T) {
+	defer clipboard.TestLock()()
+	var buf bytes.Buffer
+	origWriter := clipboard.GetOutputWriter()
+	clipboard.SetOutputWriter(&buf)
+	defer func() { clipboard.SetOutputWriter(origWriter) }()
+
+	m := newFastTestModel()
+
+	// Multi-line payload must not echo raw content in toast
+	m.copyToClipboard("secret_line_1\nsecret_line_2\nsecret_line_3")
+	if strings.Contains(m.actionMessage, "secret_line_1") {
+		t.Errorf("toast echoed multi-line payload: %q", m.actionMessage)
+	}
+	if !strings.Contains(m.actionMessage, "Copied 3 lines to clipboard") {
+		t.Errorf("unexpected multi-line toast: %q", m.actionMessage)
+	}
+
+	// Long single-line payload must summarize char count instead of echoing
+	longLine := strings.Repeat("x", 150)
+	m.copyToClipboard(longLine)
+	if strings.Contains(m.actionMessage, longLine) || !strings.Contains(m.actionMessage, "Copied 150 chars to clipboard") {
+		t.Errorf("unexpected long single-line toast: %q", m.actionMessage)
+	}
+
+	// Payload > 100 KB triggers actionable export suggestion
+	oversize := strings.Repeat("a", clipboard.DefaultMaxClipboardSize+1)
+	m.copyToClipboard(oversize)
+	if !strings.Contains(m.actionMessage, "100 KB") || !strings.Contains(m.actionMessage, "export") {
+		t.Errorf("expected export hint on oversize clipboard payload, got: %q", m.actionMessage)
+	}
+}
+
+func TestModel_Update_ExportResultMsg(t *testing.T) {
+	t.Parallel()
+
+	m := newFastTestModel()
+	res, _ := m.Update(actions.ExportResultMsg{Path: "/tmp/export.txt", Summary: "redacted: 1 IP"})
+	updated := res.(Model)
+	if !strings.Contains(updated.actionMessage, "Exported /tmp/export.txt (redacted: 1 IP)") {
+		t.Errorf("unexpected success export toast: %q", updated.actionMessage)
+	}
+
+	res, _ = updated.Update(actions.ExportResultMsg{Err: errors.New("disk full")})
+	updated = res.(Model)
+	if !strings.Contains(updated.actionMessage, "Export error: disk full") {
+		t.Errorf("unexpected error export toast: %q", updated.actionMessage)
 	}
 }

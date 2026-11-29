@@ -23,6 +23,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case actions.FinishedMsg:
 		return m.handleActionResult(msg.Err, msg.Message, msg.Refresh)
 
+	case actions.ExportResultMsg:
+		if msg.Err != nil {
+			m.showToast(fmt.Sprintf("Export error: %v", msg.Err))
+		} else {
+			m.showToast(fmt.Sprintf("Exported %s (%s)", msg.Path, msg.Summary))
+		}
+		return m, nil
+
 	case logsFetchedMsg:
 		return m.handleLogsFetched(msg)
 
