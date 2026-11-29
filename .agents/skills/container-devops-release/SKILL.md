@@ -25,7 +25,7 @@ Use this playbook when auditing or updating build tooling, linter configs, CI wo
    - Optional local tools (`revive`, `golangci-lint`, `govulncheck`) must exit non-zero if installed and failing, print an explicit `[SKIP]` diagnostic (not a false "all ok") when absent locally, and fail when `STRICT=1` is passed (`make lint STRICT=1` / `make check STRICT=1`).
 3. **Rule & flag sync:**
    - Keep `linters-settings.revive.rules` in `.golangci.yml` synchronized with `revive.toml`.
-   - Keep `CGO_ENABLED=0` across `Makefile` (`build`), `.github/workflows/ci.yml` (`Build binary` and Unix cross-compilation), and `.goreleaser.yaml`.
+   - Keep `CGO_ENABLED=0` across `Makefile` (`build`), `.github/workflows/ci.yml` (`Build binary` and Linux/FreeBSD cross-compilation), and `.goreleaser.yaml` (targeting Linux `amd64`/`arm64` servers and best-effort `freebsd/amd64`, with no `darwin`/macOS targets).
 
 ### Step B — Config & Socket Security Hygiene
 1. **Local socket validation:**

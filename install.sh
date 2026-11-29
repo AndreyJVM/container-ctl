@@ -15,14 +15,13 @@ set -e
 
 REPO="AndreyJVM/container-ctl"
 
-# Detect Operating System
+# Detect Operating System (primary target: Linux servers; best-effort: FreeBSD amd64)
 OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
 case "$OS" in
   linux*)   OS="linux" ;;
-  darwin*)  OS="darwin" ;;
   freebsd*) OS="freebsd" ;;
   *)
-    echo "Error: Unsupported operating system: $OS" >&2
+    echo "Error: Unsupported operating system: $OS (container-ctl targets Linux servers, with best-effort FreeBSD amd64 builds)" >&2
     exit 1
     ;;
 esac

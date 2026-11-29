@@ -62,7 +62,8 @@ container-ctl/
 ```
 
 **Where to make your changes:**
-- Adding or modifying metrics/Docker logic? Work in `internal/monitor/` and its subpackages (never import `internal/tui` from `internal/monitor`).
+- **Target environment:** primary development, CI, and packaging focus on **Linux servers** (`amd64` / `arm64`, with best-effort `freebsd/amd64` cross-compilation; macOS/Darwin is not supported).
+- Adding or modifying metrics/engine logic? Work in `internal/monitor/` and its subpackages (never import `internal/tui` from `internal/monitor`). Future Linux **LXC** monitoring/control support is planned as a dedicated `internal/monitor/` backend paired with a pluggable `internal/module` tab.
 - Adding a new dashboard view? Work in `internal/tui/views/`.
 - Adding a popup modal or action? Work in `internal/tui/modals/` and `internal/tui/actions/`.
 - Adding UI components or widgets? Work in `internal/tui/components/`.

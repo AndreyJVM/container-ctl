@@ -8,11 +8,11 @@
 [![Go Version](https://img.shields.io/badge/Go-1.27.4+-00ADD8?logo=go)](https://golang.org)
 [![Go Report Card](https://goreportcard.com/badge/github.com/AndreyJVM/container-ctl)](https://goreportcard.com/report/github.com/AndreyJVM/container-ctl)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20macOS%20%7C%20FreeBSD-lightgrey)](https://github.com/AndreyJVM/container-ctl/releases)
+[![Platform](https://img.shields.io/badge/Platform-Linux%20(amd64%20%7C%20arm64)-lightgrey)](https://github.com/AndreyJVM/container-ctl/releases)
 
-**A fast, zero-bloat terminal TUI for Docker and Podman containers, Compose stacks, and cluster resources.**<br>
+**A fast, zero-bloat terminal TUI for Docker and Podman containers, Compose stacks, and cluster resources on Linux servers.**<br>
 
-[Quick Start](#quick-install-headless-server--no-gui) • [Key Features](#key-features) • [Installation](#installation) • [CLI Options](#command-line-options) • [Hotkeys](#hotkeys) • [Screenshots](docs/screenshots/) • [Contributing](CONTRIBUTING.md)
+[Quick Start](#quick-install-headless-server--no-gui) • [Key Features](#key-features) • [Installation](#installation) • [CLI Options](#command-line-options) • [Hotkeys](#hotkeys) • [Roadmap](#roadmap) • [Screenshots](docs/screenshots/) • [Contributing](CONTRIBUTING.md)
 
 ---
 
@@ -50,7 +50,7 @@
 - **Docker Swarm**: Cluster node roles (Leader, Manager, Worker), service listings, replica counts with degradation highlights, and live service logs (`L`). Dynamically shown when Swarm is active on the daemon (or forced with `--show-swarm`).
 - **Modular Architecture ("Constructor")**: Pluggable subsystem registry. Administrators can tailor the dashboard by enabling only necessary tabs, reordering them, or assigning custom tab labels in `config.yaml`.
 - **English Interface**: Consistent English UI, CLI help, diagnostics, and documentation.
-- **Zero-Bloat Architecture**: Single static binary (`CGO_ENABLED=0`, <12 MB) without the heavy Docker Go SDK — communicates directly over the Unix socket via pooled HTTP with automatic CLI fallback (`docker` / `podman`), and masks sensitive values in inspect/log views. Runs on Linux, macOS, and FreeBSD.
+- **Zero-Bloat Architecture**: Single static binary (`CGO_ENABLED=0`, <12 MB) without the heavy Docker Go SDK — communicates directly over the Unix socket via pooled HTTP with automatic CLI fallback (`docker` / `podman`), and masks sensitive values in inspect/log views. Focuses on headless Linux servers (`amd64`, `arm64`), with best-effort `freebsd/amd64` binary builds (macOS/Darwin is not supported).
 
 ### Installation
 
@@ -301,4 +301,14 @@ modules:
 | `6` | **Swarm** *(adaptive)* | Cluster node inventory, roles, service replica distribution, interactive scaling (`s`, `+`/`-`), and task logs |
 
 > Detailed screenshots and visual guides are available in [docs/screenshots/](docs/screenshots/).
+
+---
+
+### Roadmap
+
+> [!NOTE]
+> The items below describe **planned** capabilities and are **not yet implemented** in the current release.
+
+- **Linux Server Focus**: Primary CI, packaging (`.deb`, `.rpm`, `.apk`, `tar.gz`), and runtime validation target Linux (`amd64`, `arm64`) servers, with best-effort `freebsd/amd64` builds. macOS/Darwin is no longer targeted.
+- **LXC Container Support *(Planned for Linux)***: Add lightweight monitoring and lifecycle management for Linux **LXC** system containers (listing, status/resource visibility, logs, console attach, and start/stop/restart controls) as an optional pluggable module under the existing `internal/monitor` and `internal/module` architecture, keeping the same zero-bloat single-binary design.
 

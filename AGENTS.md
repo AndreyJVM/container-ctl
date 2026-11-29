@@ -6,13 +6,14 @@ Guide for AI agents and developers working on the **container-ctl** repository (
 
 ## 1. Project Overview & Philosophy
 
-**container-ctl** is a fast, lightweight terminal TUI tool for monitoring and managing Docker and Podman (containers, images, Docker Compose, networks, volumes, Docker Swarm, resource pruning, and an embedded interactive shell).
+**container-ctl** is a fast, lightweight terminal TUI tool for monitoring and managing Docker and Podman (containers, images, Docker Compose, networks, volumes, Docker Swarm, resource pruning, and an embedded interactive shell) on Linux servers.
 
 Core project principles:
 - **Zero-bloat & performance**: a single static binary (`CGO_ENABLED=0`, <12 MB) without a heavy Docker SDK; prioritizes direct HTTP communication over a Unix socket with fallback to the `docker`/`podman` CLI.
 - **Simplicity & predictability**: an intuitive Bubble Tea TUI, predictable keybindings, and mandatory confirmation prompts for destructive operations (`rm`, `down`, `prune`, `kill`).
 - **Clean modularity**: pluggable tab registry (`internal/module`) and strict separation between the engine monitoring layer (`internal/monitor`) and the presentation layer (`internal/tui`).
 - **Honest, resilient error handling**: the application must start cleanly and degrade gracefully when the daemon is stopped, Docker is missing, permissions are insufficient, timeouts occur, command output is empty, or terminal dimensions are extreme.
+- **Planned roadmap (Linux)**: future **LXC** container monitoring and lifecycle support for Linux servers (planned as a modular backend under `internal/monitor` and `internal/module`; not yet implemented).
 
 > **Naming note:** the project was renamed from **Dockpulse** to **container-ctl**, but the `DOCKPULSE_*` environment variables (`DOCKPULSE_INTERVAL`, `DOCKPULSE_TAB`, `DOCKPULSE_SHOW_SWARM`, `DOCKPULSE_CONFIG`, `DOCKPULSE_SOCKET`, `DOCKPULSE_UNUSED_IMAGES`, `DOCKPULSE_SORT`) are preserved for backward compatibility.
 
@@ -21,7 +22,7 @@ Core project principles:
 ## 2. Tech Stack & Repository Layout
 
 ### Tech Stack & Dependencies (`go.mod`)
-- **Language**: Go `1.27.4` (cross-compiles for Linux, macOS, FreeBSD with `CGO_ENABLED=0`).
+- **Language**: Go `1.27.4` (targets Linux `amd64`/`arm64` servers, plus best-effort `freebsd/amd64` cross-compilation with `CGO_ENABLED=0`; macOS/Darwin is not supported).
 - **TUI & Terminal**:
   - `github.com/charmbracelet/bubbletea` + `github.com/charmbracelet/lipgloss`
   - `github.com/charmbracelet/x/vt`, `github.com/charmbracelet/x/xpty`, `github.com/charmbracelet/x/term` (embedded PTY shell and TTY detection)

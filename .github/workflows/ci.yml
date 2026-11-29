@@ -83,14 +83,10 @@ jobs:
           go-version-file: 'go.mod'
 
   test:
-    name: Test & Build (${{ matrix.os }})
+    name: Test & Build (Linux)
     needs: [lint]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ ubuntu-latest, macos-latest ]
 
     defaults:
       run:
@@ -111,7 +107,6 @@ jobs:
         run: go test -v -race -coverprofile=coverage.txt ./...
 
       - name: Publish coverage summary
-        if: runner.os == 'Linux'
         run: |
           echo "### Test Coverage Summary" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
@@ -119,7 +114,6 @@ jobs:
           echo '```' >> $GITHUB_STEP_SUMMARY
 
       - name: Upload test coverage artifact
-        if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
@@ -129,9 +123,7 @@ jobs:
       - name: Build binary
         run: CGO_ENABLED=0 go build -v -ldflags="-s -w -X main.version=${{ github.sha }}" -o bin/container-ctl ./cmd/container-ctl
 
-      - name: Verify Unix cross-compilation
-        if: runner.os == 'Linux'
+      - name: Verify Linux & FreeBSD cross-compilation
         run: |
-          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o /dev/null ./cmd/container-ctl
-          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -o /dev/null ./cmd/container-ctl
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/container-ctl
           CGO_ENABLED=0 GOOS=freebsd GOARCH=amd64 go build -o /dev/null ./cmd/container-ctl
