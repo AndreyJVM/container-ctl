@@ -56,3 +56,32 @@ func TestGetPruneActionName(t *testing.T) {
 		t.Errorf("expected empty string for unknown step, got %q", actOther)
 	}
 }
+
+func TestRenderPruneWithImpact(t *testing.T) {
+	t.Parallel()
+
+	usage := monitor.DockerDiskUsage{
+		Volumes: monitor.DockerDiskItem{TotalCount: 2, ActiveCount: 1, TotalSize: 100 * 1024 * 1024, Reclaimable: 40 * 1024 * 1024},
+	}
+	impact := monitor.DependencySummary{
+		Risk: monitor.RiskHigh,
+		Notes: []string{
+			"Unused volumes to delete (1): orphan-vol",
+			"Protected: 1 referenced volume(s) remain untouched",
+		},
+	}
+
+	// Step 0 shows action menu without confirm impact block.
+	menuView := RenderPruneWithImpact(usage, "", 0, false, impact)
+	if strings.Contains(menuView, "Impact & Dependencies:") {
+		t.Errorf("did not expect confirm impact summary on prune menu step 0, got:\n%s", menuView)
+	}
+
+	// Step 3 renders impact summary inside confirm step.
+	confirmView := RenderPruneWithImpact(usage, "", 3, false, impact)
+	if !strings.Contains(confirmView, "Impact & Dependencies:") ||
+		!strings.Contains(confirmView, "Unused volumes to delete (1): orphan-vol") ||
+		!strings.Contains(confirmView, "Protected: 1 referenced volume(s) remain untouched") {
+		t.Errorf("expected impact summary in prune confirmation step, got:\n%s", confirmView)
+	}
+}

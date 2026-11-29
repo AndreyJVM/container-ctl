@@ -285,40 +285,119 @@ func (m Model) renderInspectModal() string {
 	return modals.RenderInspect(m.inspectTarget, m.inspectScroll)
 }
 
+func (m Model) resourceSnapshot() monitor.ResourceSnapshot {
+	return monitor.ResourceSnapshot{
+		Containers: m.dockerInfo.Containers,
+		Images:     m.images,
+		Networks:   m.networks,
+		Volumes:    m.volumes,
+		Compose:    m.compose,
+		Swarm:      m.swarm,
+	}
+}
+
 func (m Model) renderPruneModal() string {
-	return modals.RenderPruneState(m.pruneUsage, m.pruneUsageErr, m.pruneConfirm, m.pruneUsageLoading)
+	var impact monitor.DependencySummary
+	if m.pruneConfirm > 0 {
+		impact = monitor.AnalyzePruneImpact(m.pruneConfirm, m.pruneUsage, m.resourceSnapshot())
+	}
+	return modals.RenderPruneWithImpact(m.pruneUsage, m.pruneUsageErr, m.pruneConfirm, m.pruneUsageLoading, impact)
 }
 
 func (m Model) renderComposeDownModal() string {
-	return modals.RenderComposeDown(m.composeDownTarget)
+	impact := monitor.AnalyzeComposeDownImpact(m.composeDownTarget, m.resourceSnapshot())
+	return modals.RenderComposeDownWithImpact(m.composeDownTarget, impact)
 }
 
 func (m Model) renderRemoveContainerModal() string {
+	snap := m.resourceSnapshot()
 	if len(m.removeContainerBatch) > 0 {
-		return modals.RenderRemoveContainerBatch(m.removeContainerBatch)
+		impact := monitor.AnalyzeContainerBatchImpact(m.removeContainerBatch, snap, "remove")
+		return modals.RenderRemoveContainerBatchWithImpact(m.removeContainerBatch, impact)
 	}
-	return modals.RenderRemoveContainer(m.removeContainerTargetName, m.removeContainerTargetID)
+	target := monitor.ContainerItem{
+		ID:   m.removeContainerTargetID,
+		Name: m.removeContainerTargetName,
+	}
+	for _, c := range m.dockerInfo.Containers {
+		if (m.removeContainerTargetID != "" && c.ID == m.removeContainerTargetID) || (m.removeContainerTargetName != "" && c.Name == m.removeContainerTargetName) {
+			target = c
+			break
+		}
+	}
+	impact := monitor.AnalyzeContainerImpact(target, snap, "remove")
+	return modals.RenderRemoveContainerWithImpact(m.removeContainerTargetName, m.removeContainerTargetID, impact)
 }
 
 func (m Model) renderRemoveImageModal() string {
+	snap := m.resourceSnapshot()
 	if len(m.removeImageBatch) > 0 {
-		return modals.RenderRemoveImageBatch(m.removeImageBatch, m.removeImageTargetInUse)
+		impact := monitor.AnalyzeImageBatchRemoval(m.removeImageBatch, snap)
+		return modals.RenderRemoveImageBatchWithImpact(m.removeImageBatch, m.removeImageTargetInUse, impact)
 	}
-	return modals.RenderRemoveImage(m.removeImageTargetName, m.removeImageTargetID, m.removeImageTargetInUse)
+	target := monitor.DockerImage{
+		ID:         m.removeImageTargetID,
+		Repository: m.removeImageTargetName,
+		InUse:      m.removeImageTargetInUse,
+	}
+	if colon := strings.LastIndexByte(m.removeImageTargetName, ':'); colon > strings.LastIndexByte(m.removeImageTargetName, '/') {
+		target.Repository = m.removeImageTargetName[:colon]
+		target.Tag = m.removeImageTargetName[colon+1:]
+		target.AllTags = []string{m.removeImageTargetName}
+	}
+	for _, img := range m.images {
+		if m.removeImageTargetID != "" && img.ID == m.removeImageTargetID {
+			target = img
+			break
+		}
+	}
+	impact := monitor.AnalyzeImageRemoval(target, snap)
+	return modals.RenderRemoveImageWithImpact(m.removeImageTargetName, m.removeImageTargetID, m.removeImageTargetInUse, impact)
 }
 
 func (m Model) renderRemoveNetworkModal() string {
+	snap := m.resourceSnapshot()
 	if len(m.removeNetworkBatch) > 0 {
-		return modals.RenderRemoveNetworkBatch(m.removeNetworkBatch, m.removeNetworkContainersCount)
+		impact := monitor.AnalyzeNetworkBatchRemoval(m.removeNetworkBatch, snap)
+		return modals.RenderRemoveNetworkBatchWithImpact(m.removeNetworkBatch, m.removeNetworkContainersCount, impact)
 	}
-	return modals.RenderRemoveNetwork(m.removeNetworkTargetName, m.removeNetworkTargetID, m.removeNetworkContainersCount)
+	target := monitor.DockerNetwork{
+		ID:         m.removeNetworkTargetID,
+		Name:       m.removeNetworkTargetName,
+		Containers: m.removeNetworkContainersCount,
+	}
+	for _, net := range m.networks {
+		if (m.removeNetworkTargetID != "" && net.ID == m.removeNetworkTargetID) || (m.removeNetworkTargetName != "" && net.Name == m.removeNetworkTargetName) {
+			target = net
+			break
+		}
+	}
+	impact := monitor.AnalyzeNetworkRemoval(target, snap)
+	return modals.RenderRemoveNetworkWithImpact(m.removeNetworkTargetName, m.removeNetworkTargetID, m.removeNetworkContainersCount, impact)
 }
 
 func (m Model) renderRemoveVolumeModal() string {
+	snap := m.resourceSnapshot()
 	if len(m.removeVolumeBatch) > 0 {
-		return modals.RenderRemoveVolumeBatch(m.removeVolumeBatch, m.removeVolumeTargetInUse)
+		impact := monitor.AnalyzeVolumeBatchRemoval(m.removeVolumeBatch, snap)
+		return modals.RenderRemoveVolumeBatchWithImpact(m.removeVolumeBatch, m.removeVolumeTargetInUse, impact)
 	}
-	return modals.RenderRemoveVolume(m.removeVolumeTargetName, m.removeVolumeTargetInUse)
+	refCount := 0
+	if m.removeVolumeTargetInUse {
+		refCount = 1
+	}
+	target := monitor.DockerVolume{
+		Name:     m.removeVolumeTargetName,
+		RefCount: refCount,
+	}
+	for _, vol := range m.volumes {
+		if vol.Name == m.removeVolumeTargetName {
+			target = vol
+			break
+		}
+	}
+	impact := monitor.AnalyzeVolumeRemoval(target, snap)
+	return modals.RenderRemoveVolumeWithImpact(m.removeVolumeTargetName, m.removeVolumeTargetInUse, impact)
 }
 
 func (m Model) renderExecModal() string {

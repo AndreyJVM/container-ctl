@@ -70,7 +70,11 @@ func (m Model) handleDockerStartStop() (Model, tea.Cmd) {
 	if len(containers) > 0 && m.cursorIdx < len(containers) {
 		c := containers[m.cursorIdx]
 		if c.State == "running" {
-			m.showToast(fmt.Sprintf("Stopping container %s...", c.Name))
+			msg := fmt.Sprintf("Stopping container %s...", c.Name)
+			if inline := monitor.AnalyzeContainerImpact(c, m.resourceSnapshot(), "stop").FormatInline(); inline != "" {
+				msg += " [" + inline + "]"
+			}
+			m.showToast(msg)
 			return m, stopContainerCmd(c.ID, c.Name)
 		}
 		m.showToast(fmt.Sprintf("Starting container %s...", c.Name))
@@ -94,7 +98,11 @@ func (m Model) handleDockerKill() (Model, tea.Cmd) {
 	if len(containers) > 0 && m.cursorIdx < len(containers) {
 		c := containers[m.cursorIdx]
 		if c.State == "running" {
-			m.showToast(fmt.Sprintf("Force killing %s...", c.Name))
+			msg := fmt.Sprintf("Force killing %s...", c.Name)
+			if inline := monitor.AnalyzeContainerImpact(c, m.resourceSnapshot(), "kill").FormatInline(); inline != "" {
+				msg += " [" + inline + "]"
+			}
+			m.showToast(msg)
 			return m, killContainerCmd(c.ID, c.Name)
 		}
 		m.showToast(fmt.Sprintf("Cannot kill: container %s is not running", c.Name))
@@ -242,7 +250,11 @@ func (m Model) handleComposeStop() (Model, tea.Cmd) {
 	compose := m.getFilteredCompose()
 	if len(compose) > 0 && m.composeCursorIdx < len(compose) {
 		proj := compose[m.composeCursorIdx]
-		m.showToast(fmt.Sprintf("Stopping Compose project %s...", proj.Name))
+		msg := fmt.Sprintf("Stopping Compose project %s...", proj.Name)
+		if inline := monitor.AnalyzeComposeDownImpact(proj.Name, m.resourceSnapshot()).FormatInline(); inline != "" {
+			msg += " [" + inline + "]"
+		}
+		m.showToast(msg)
 		return m, stopComposeCmd(proj.Name, m.dockerInfo.Containers)
 	}
 	return m, nil

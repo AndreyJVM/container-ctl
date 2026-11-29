@@ -199,3 +199,60 @@ func TestRenderRemoveBatch_LargeListAndUnusedWarnings(t *testing.T) {
 		}
 	})
 }
+
+func TestRenderModalsWithImpact(t *testing.T) {
+	t.Parallel()
+
+	impact := monitor.DependencySummary{
+		Risk:      monitor.RiskHigh,
+		Protected: true,
+		Notes: []string{
+			"Attached running containers (2): web, worker",
+			"Built-in system network (bridge) — protected",
+		},
+	}
+
+	t.Run("compose down with impact", func(t *testing.T) {
+		view := RenderComposeDownWithImpact("prod-stack", impact)
+		if !strings.Contains(view, "Impact & Dependencies:") || !strings.Contains(view, "[PROTECTED]") || !strings.Contains(view, "Attached running containers (2): web, worker") {
+			t.Errorf("expected dependency summary in compose down modal, got:\n%s", view)
+		}
+	})
+
+	t.Run("container remove single and batch with impact", func(t *testing.T) {
+		single := RenderRemoveContainerWithImpact("web", "c1", impact)
+		if !strings.Contains(single, "Impact & Dependencies:") || !strings.Contains(single, "Built-in system network") {
+			t.Errorf("expected dependency summary in remove container modal, got:\n%s", single)
+		}
+		batch := RenderRemoveContainerBatchWithImpact([]monitor.ContainerItem{{ID: "c1", Name: "web"}}, impact)
+		if !strings.Contains(batch, "Impact & Dependencies:") {
+			t.Errorf("expected dependency summary in batch container modal, got:\n%s", batch)
+		}
+	})
+
+	t.Run("image network volume remove with impact promotes warnings", func(t *testing.T) {
+		imgImpact := monitor.DependencySummary{Risk: monitor.RiskHigh, RunningCount: 1, Notes: []string{"Running containers (1): api"}}
+		imgView := RenderRemoveImageWithImpact("nginx:latest", "img1", false, imgImpact)
+		if !strings.Contains(imgView, "Image is currently in use") || !strings.Contains(imgView, "Running containers (1): api") {
+			t.Errorf("expected promoted in-use warning + impact note, got:\n%s", imgView)
+		}
+
+		netView := RenderRemoveNetworkWithImpact("bridge", "n0", 0, monitor.DependencySummary{
+			Risk:      monitor.RiskHigh,
+			Protected: true,
+			Notes:     []string{"Built-in system network (bridge)"},
+		})
+		if !strings.Contains(netView, "[PROTECTED]") || !strings.Contains(netView, "Built-in network is protected") {
+			t.Errorf("expected protected network warning, got:\n%s", netView)
+		}
+
+		volView := RenderRemoveVolumeWithImpact("pgdata", false, monitor.DependencySummary{
+			Risk:         monitor.RiskHigh,
+			RunningCount: 1,
+			Notes:        []string{"Mounted by running container(s) (1): db"},
+		})
+		if !strings.Contains(volView, "Force removal (-f) will be applied") || !strings.Contains(volView, "Mounted by running container(s) (1): db") {
+			t.Errorf("expected promoted volume warning + note, got:\n%s", volView)
+		}
+	})
+}

@@ -1797,3 +1797,142 @@ func TestModalInspect_SanitizedCopyAndExport(t *testing.T) {
 		t.Errorf("unexpected inspect export contents:\n%s", string(data))
 	}
 }
+
+func TestModelDependencySummariesInModalsAndToasts(t *testing.T) {
+	t.Parallel()
+
+	m := newFastTestModel()
+	m.width = 140
+	m.height = 48
+	m.dockerInfo.Containers = []monitor.ContainerItem{
+		testutil.AContainer(
+			testutil.WithID("c1"),
+			testutil.WithName("api-web"),
+			testutil.WithImage("myapp:v1"),
+			testutil.WithState("running", "Up 1h"),
+			testutil.WithCompose("appstack", "web"),
+			testutil.WithNetwork("172.20.0.2", "appnet"),
+		),
+		testutil.AContainer(
+			testutil.WithID("c2"),
+			testutil.WithName("api-worker"),
+			testutil.WithImage("myapp:v1"),
+			testutil.WithState("exited", "Exited (0)"),
+			testutil.WithCompose("appstack", "worker"),
+			testutil.WithNetwork("172.20.0.3", "appnet"),
+		),
+	}
+	m.images = []monitor.DockerImage{
+		{ID: "img1", Repository: "myapp", Tag: "v1", InUse: false, Size: 20 * 1024 * 1024},
+	}
+	m.networks = []monitor.DockerNetwork{
+		{ID: "net0", Name: "bridge", Containers: 0},
+		{ID: "net1", Name: "appnet", ComposeProject: "appstack", Containers: 2},
+	}
+	m.volumes = []monitor.DockerVolume{
+		{Name: "app-vol", ComposeProject: "appstack", Containers: []string{"api-web"}, RefCount: 1, Size: 50 * 1024 * 1024},
+	}
+	m.compose = []monitor.ComposeProject{
+		{Name: "appstack", Status: monitor.StatusRunning, RunningServices: 1, TotalServices: 2},
+	}
+
+	// 1. Container removal modal surfaces running workload + Compose stack + shared network + volume
+	m.activeModal = ModalRemoveContainer
+	m.removeContainerTargetID = "c1"
+	m.removeContainerTargetName = "api-web"
+	vContainer := m.View()
+	for _, want := range []string{"Impact & Dependencies:", "will be force-stopped", "Compose stack: appstack", "Linked networks: appnet"} {
+		if !strings.Contains(vContainer, want) {
+			t.Errorf("container remove modal missing %q in:\n%s", want, vContainer)
+		}
+	}
+
+	// 2. Compose down modal surfaces services, project networks, and volumes
+	m.activeModal = ModalComposeDown
+	m.composeDownTarget = "appstack"
+	vCompose := m.View()
+	for _, want := range []string{"Running services (1): web", "Stopped services (1): worker", "Project networks (1): appnet", "Project volumes (1): app-vol"} {
+		if !strings.Contains(vCompose, want) {
+			t.Errorf("compose down modal missing %q in:\n%s", want, vCompose)
+		}
+	}
+
+	// 3. Image removal modal detects references from cached containers even if img.InUse=false
+	m.activeModal = ModalRemoveImage
+	m.removeImageTargetID = "img1"
+	m.removeImageTargetName = "myapp:v1"
+	m.removeImageTargetInUse = false
+	vImage := m.View()
+	if !strings.Contains(vImage, "Running containers (1): api-web") || !strings.Contains(vImage, "Stopped containers (1): api-worker") {
+		t.Errorf("image remove modal missing container reference summary:\n%s", vImage)
+	}
+
+	// 4. Network removal modal warns for protected built-in networks and attached custom networks
+	m.activeModal = ModalRemoveNetwork
+	m.removeNetworkTargetID = "net0"
+	m.removeNetworkTargetName = "bridge"
+	m.removeNetworkContainersCount = 0
+	vNetProtected := m.View()
+	if !strings.Contains(vNetProtected, "[PROTECTED]") || !strings.Contains(vNetProtected, "Built-in system network") {
+		t.Errorf("protected network modal missing [PROTECTED] warning:\n%s", vNetProtected)
+	}
+	m.removeNetworkTargetID = "net1"
+	m.removeNetworkTargetName = "appnet"
+	m.removeNetworkContainersCount = 2
+	vNetAttached := m.View()
+	if !strings.Contains(vNetAttached, "Attached running containers (1): api-web") {
+		t.Errorf("attached network modal missing running container summary:\n%s", vNetAttached)
+	}
+
+	// 5. Volume removal modal surfaces mounting container and size at risk
+	m.activeModal = ModalRemoveVolume
+	m.removeVolumeTargetName = "app-vol"
+	m.removeVolumeTargetInUse = true
+	vVol := m.View()
+	if !strings.Contains(vVol, "Mounted by running container(s) (1): api-web") || !strings.Contains(vVol, "Data at risk:") {
+		t.Errorf("volume remove modal missing mount/size summary:\n%s", vVol)
+	}
+
+	// 6. Prune confirmation step surfaces impact summary
+	m.activeModal = ModalPrune
+	m.pruneConfirm = 4
+	m.pruneUsage = monitor.DockerDiskUsage{
+		TotalRecl: 30 * 1024 * 1024,
+	}
+	vPrune := m.View()
+	if !strings.Contains(vPrune, "Impact & Dependencies:") || !strings.Contains(vPrune, "1 stopped container(s)") || !strings.Contains(vPrune, "Protected in-use resources:") {
+		t.Errorf("prune confirm step missing dependency summary:\n%s", vPrune)
+	}
+	m.activeModal = ModalNone
+
+	// 7. Stop, kill, batch stop/kill, and compose stop append inline dependency context to toast
+	m.activeTab = TabDocker
+	m.cursorIdx = 0
+	updated, _ := m.handleDockerStartStop()
+	if !strings.Contains(updated.actionMessage, "Stopping container api-web...") || !strings.Contains(updated.actionMessage, "stack: appstack") {
+		t.Errorf("expected inline dependency context in stop toast, got %q", updated.actionMessage)
+	}
+
+	updatedKill, _ := m.handleDockerKill()
+	if !strings.Contains(updatedKill.actionMessage, "Force killing api-web...") || !strings.Contains(updatedKill.actionMessage, "1 net(s)") {
+		t.Errorf("expected inline dependency context in kill toast, got %q", updatedKill.actionMessage)
+	}
+
+	m.selectedContainers = map[string]struct{}{"c1": {}}
+	updatedBatchStop, _ := m.handleDockerBatchStartStop()
+	if !strings.Contains(updatedBatchStop.actionMessage, "Stopping 1 selected container(s)...") || !strings.Contains(updatedBatchStop.actionMessage, "stack: appstack") {
+		t.Errorf("expected inline dependency context in batch stop toast, got %q", updatedBatchStop.actionMessage)
+	}
+
+	updatedBatchKill, _ := m.handleDockerBatchKill()
+	if !strings.Contains(updatedBatchKill.actionMessage, "Force killing 1 selected container(s)...") || !strings.Contains(updatedBatchKill.actionMessage, "1 vol(s)") {
+		t.Errorf("expected inline dependency context in batch kill toast, got %q", updatedBatchKill.actionMessage)
+	}
+
+	m.activeTab = TabCompose
+	m.composeCursorIdx = 0
+	updatedComposeStop, _ := m.handleComposeStop()
+	if !strings.Contains(updatedComposeStop.actionMessage, "Stopping Compose project appstack...") || !strings.Contains(updatedComposeStop.actionMessage, "1 running") {
+		t.Errorf("expected inline dependency context in compose stop toast, got %q", updatedComposeStop.actionMessage)
+	}
+}

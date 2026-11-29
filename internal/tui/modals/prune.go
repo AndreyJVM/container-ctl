@@ -17,11 +17,16 @@ const (
 
 // RenderPrune renders the Docker resource pruning menu and confirmation modal.
 func RenderPrune(usage monitor.DockerDiskUsage, usageErr string, confirmStep int) string {
-	return RenderPruneState(usage, usageErr, confirmStep, false)
+	return RenderPruneWithImpact(usage, usageErr, confirmStep, false, monitor.DependencySummary{})
 }
 
 // RenderPruneState renders the Docker resource pruning menu with an optional async loading indicator.
 func RenderPruneState(usage monitor.DockerDiskUsage, usageErr string, confirmStep int, loading bool) string {
+	return RenderPruneWithImpact(usage, usageErr, confirmStep, loading, monitor.DependencySummary{})
+}
+
+// RenderPruneWithImpact renders the Docker resource pruning menu and confirmation modal with an impact summary.
+func RenderPruneWithImpact(usage monitor.DockerDiskUsage, usageErr string, confirmStep int, loading bool, impact monitor.DependencySummary) string {
 	var s strings.Builder
 
 	s.WriteString(theme.TitleStyle.Render("CLEANUP & PRUNE DOCKER RESOURCES") + "\n\n")
@@ -35,7 +40,7 @@ func RenderPruneState(usage monitor.DockerDiskUsage, usageErr string, confirmSte
 	}
 
 	if confirmStep > 0 {
-		s.WriteString(renderPruneConfirmStep(confirmStep))
+		s.WriteString(renderPruneConfirmStepWithImpact(confirmStep, impact))
 	} else {
 		s.WriteString(renderPruneActionMenu())
 	}
@@ -110,11 +115,12 @@ func getPruneActionName(step int) string {
 	}
 }
 
-func renderPruneConfirmStep(confirmStep int) string {
+func renderPruneConfirmStepWithImpact(confirmStep int, impact monitor.DependencySummary) string {
 	actionName := getPruneActionName(confirmStep)
 	var sb strings.Builder
 	sb.WriteString("  " + theme.RedStyle.Render("WARNING: ") + theme.BoldStyle.Render(actionName) + "\n")
 	sb.WriteString("  This action is permanent and cannot be undone.\n\n")
+	appendDependencySummary(&sb, impact)
 	sb.WriteString(fmt.Sprintf("  %s %s  |  %s %s\n",
 		theme.GreenStyle.Render("[Y]"), "Confirm Prune",
 		theme.DimStyle.Render("[N / Esc]"), "Cancel",

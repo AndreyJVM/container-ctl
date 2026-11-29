@@ -96,7 +96,11 @@ func (m Model) handleDockerBatchStartStop() (Model, tea.Cmd) {
 	}
 
 	if allRunning {
-		m.showToast(fmt.Sprintf("Stopping %d selected container(s)...", len(selected)))
+		msg := fmt.Sprintf("Stopping %d selected container(s)...", len(selected))
+		if inline := monitor.AnalyzeContainerBatchImpact(selected, m.resourceSnapshot(), "stop").FormatInline(); inline != "" {
+			msg += " [" + inline + "]"
+		}
+		m.showToast(msg)
 		return m, batchStopContainersCmd(selected)
 	}
 
@@ -118,7 +122,11 @@ func (m Model) handleDockerBatchKill() (Model, tea.Cmd) {
 	if len(selected) == 0 {
 		return m, nil
 	}
-	m.showToast(fmt.Sprintf("Force killing %d selected container(s)...", len(selected)))
+	msg := fmt.Sprintf("Force killing %d selected container(s)...", len(selected))
+	if inline := monitor.AnalyzeContainerBatchImpact(selected, m.resourceSnapshot(), "kill").FormatInline(); inline != "" {
+		msg += " [" + inline + "]"
+	}
+	m.showToast(msg)
 	return m, batchKillContainersCmd(selected)
 }
 
