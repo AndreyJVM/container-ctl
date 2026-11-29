@@ -50,7 +50,7 @@
 - **Docker Swarm**: Cluster node roles (Leader, Manager, Worker), service listings, replica counts with degradation highlights, and live service logs (`L`). Dynamically shown when Swarm is active on the daemon (or forced with `--show-swarm`).
 - **Modular Architecture ("Constructor")**: Pluggable subsystem registry. Administrators can tailor the dashboard by enabling only necessary tabs, reordering them, or assigning custom tab labels in `config.yaml`.
 - **English Interface**: Consistent English UI, CLI help, diagnostics, and documentation.
-- **Zero-Bloat Architecture**: Single static binary (`CGO_ENABLED=0`, <12 MB) without the heavy Docker Go SDK — communicates directly over the Unix socket via pooled HTTP with automatic CLI fallback (`docker` / `podman`), and masks sensitive values in inspect/log views. Focuses on headless Linux servers (`amd64`, `arm64`), with best-effort `freebsd/amd64` binary builds (macOS/Darwin is not supported).
+- **Zero-Bloat Architecture**: Single static binary (`CGO_ENABLED=0`, <12 MB) without the heavy Docker Go SDK — communicates directly over the Unix socket via pooled HTTP with automatic CLI fallback (`docker` / `podman`), and masks sensitive values in details, inspect, and log views. Focuses on headless Linux servers (`amd64`, `arm64`), with best-effort `freebsd/amd64` binary builds (macOS/Darwin is not supported).
 
 ### Installation
 
@@ -259,12 +259,14 @@ modules:
 | `1`..`9` / `Tab` / `Shift+Tab` / `←`/`→` | Switch tabs dynamically based on configured visible modules |
 | `r`, `R` | Force immediate refresh |
 | `↑` / `↓` (or `k` / `j`) | Navigate rows / select items |
+| `Space` / `a` / `Ctrl+A` | Toggle selection / select or deselect all visible items for batch actions |
 | `/` | Search & filter in list or in log viewer modal (`Esc` to clear) |
 | `o`, `O` | Cycle container sort mode (CPU, Memory, Name, Status) |
+| `V` | Toggle lower details panel (Containers, Images, Networks, Volumes) |
 | `w`, `W` | Open container localhost URL in browser / copy to clipboard |
-| `y`, `Y` | Copy `docker exec -it <name> sh` or ID to clipboard via terminal OSC 52 |
-| `L` | View logs (regex search with `/`, syntax highlighting, scroll with `↑`/`↓`/`PgUp`/`PgDn`) |
-| `Enter` / `I` | Inspect container (details, mounts, network, ports, health, masked env vars) |
+| `y`, `Y` | Copy `docker exec -it <name> sh`, resource ID/name, or filtered logs (`ModalLogs`) to clipboard via OSC 52 |
+| `L` | View logs (regex search with `/`, syntax highlighting, scroll with `↑`/`↓`/`PgUp`/`PgDn`, copy with `y`) |
+| `Enter` / `I` | Inspect container, network, or volume (details, mounts, masked env vars, raw JSON) |
 | `E` | Open or focus the embedded container terminal (`/bin/bash` or `/bin/sh`) |
 | `Ctrl+]` | Return focus from the embedded terminal to container-ctl |
 | `Ctrl+D` | Exit the current shell session while the terminal is focused |
@@ -273,7 +275,7 @@ modules:
 | `+`, `-` | Quick increase / decrease service replicas (+1 / -1 on Swarm tab) |
 | `P` | Restart container or Compose stack |
 | `K` | Force kill (`SIGKILL`) container |
-| `x`, `d` | Remove container or image (with confirmation) |
+| `x`, `d` | Remove container, image, network, or volume (with confirmation) |
 | `u`, `U` | Toggle unused images filter (on Images tab), or Start Compose stack (on Compose tab) |
 | `D` | Compose down (`docker compose down`) with confirmation |
 | `C` | Docker system prune (cleanup unused resources) |
@@ -311,4 +313,5 @@ modules:
 
 - **Linux Server Focus**: Primary CI, packaging (`.deb`, `.rpm`, `.apk`, `tar.gz`), and runtime validation target Linux (`amd64`, `arm64`) servers, with best-effort `freebsd/amd64` builds. macOS/Darwin is no longer targeted.
 - **LXC Container Support *(Planned for Linux)***: Add lightweight monitoring and lifecycle management for Linux **LXC** system containers (listing, status/resource visibility, logs, console attach, and start/stop/restart controls) as an optional pluggable module under the existing `internal/monitor` and `internal/module` architecture, keeping the same zero-bloat single-binary design.
+- **Sanitized AI-Safe Export *(Planned)***: Extend secret masking with deterministic, local-only sanitization for IPs, tokens/DSN, and user paths (`<IP_1>`, `<USER_1>`, `<SECRET_1>`) for safe clipboard sharing and file export; see [docs/design-sanitized-export.md](docs/design-sanitized-export.md).
 
