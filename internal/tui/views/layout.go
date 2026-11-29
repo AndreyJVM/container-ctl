@@ -20,7 +20,7 @@ type HeaderContext struct {
 func RenderHeader(ctx HeaderContext) string {
 	verStr := ctx.Version
 	if verStr == "" {
-		verStr = "v0.23.1"
+		verStr = "v0.23.2"
 	}
 	appLine := theme.HeaderStyle.Render("container-ctl") +
 		theme.DimStyle.Render(fmt.Sprintf("  %s  ", verStr)) +

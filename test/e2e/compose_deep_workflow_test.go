@@ -15,7 +15,7 @@ func createMultiComposeModel() tui.Model {
 	m := tui.NewModelWithOptions(
 		2*time.Second,
 		int(tui.TabCompose),
-		"v0.23.1",
+		"v0.23.2",
 		tui.WithShowSwarm(true),
 	)
 

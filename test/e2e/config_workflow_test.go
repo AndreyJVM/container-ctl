@@ -62,7 +62,7 @@ modules:
 	m := tui.NewModelWithOptions(
 		appCfg.Interval,
 		appCfg.InitialTab,
-		"v0.23.1",
+		"v0.23.2",
 		tui.WithRegistry(reg),
 		tui.WithShowSwarm(appCfg.ShowSwarm),
 		tui.WithOnlyUnusedImages(appCfg.UI.OnlyUnusedImages),
