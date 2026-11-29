@@ -5,7 +5,7 @@ description: DevOps, CI/CD, linter parity, config/output security, and release r
 
 # Container DevOps, Security & Release Playbook (`container-ctl`)
 
-Use this playbook when auditing or updating build tooling, linter configs, CI workflows, config/socket validation, secret masking, or release readiness in `container-ctl`.
+Use this playbook when auditing or updating build tooling (`Makefile`), linter configs, CI workflows, config/socket validation, secret masking, or release readiness in `container-ctl`. It extends the project-agnostic `release-ci-hygiene` and `ci-pipeline-architect` skills with `container-ctl`-specific targets, platforms, and symbols.
 
 ## 1. Guardrails (Before Making Changes)
 

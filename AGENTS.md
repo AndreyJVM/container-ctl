@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guide for AI agents and developers working on the **container-ctl** repository (historically known as **Dockpulse**).
+Guide for AI agents and developers working on the **container-ctl** repository (historically known as **Dockpulse**). Repository-specific audit, release, and language playbooks live in `.agents/skills/` and extend any project-agnostic system skills.
 
 ---
 

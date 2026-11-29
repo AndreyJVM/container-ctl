@@ -5,7 +5,7 @@ description: Repeatable reliability and DevOps audit playbook for container-ctl:
 
 # Container Reliability Audit (`container-ctl`)
 
-Use this playbook when auditing existing packages (`internal/monitor/**`, `internal/tui/**`) or adding new Docker, Podman, Compose, or Swarm operations.
+Use this playbook when auditing existing packages (`internal/monitor/**`, `internal/tui/**`) or adding new Docker, Podman, Compose, Swarm, or planned Linux LXC operations. It extends the project-agnostic `code-reliability-io` skill with `container-ctl`-specific symbols, boundaries, and verification commands.
 
 ## 1. Guardrails (Before Making Changes)
 

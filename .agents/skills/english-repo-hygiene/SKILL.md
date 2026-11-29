@@ -5,24 +5,21 @@ description: Repository-wide English language consistency playbook for container
 
 # English Repo Hygiene (`container-ctl`)
 
-Use this playbook when auditing or updating documentation, skills, code comments, error strings, log messages, configuration files, or CI workflows to keep all repository text in clear, idiomatic English.
+Use this playbook when auditing or updating text in `container-ctl`. It extends the project-agnostic `english-tech-prose` skill with `container-ctl`-specific paths, legacy `DOCKPULSE_*` invariants, and intentional UTF-8 test fixtures.
 
-## 1. Guardrails
+## 1. Repository Guardrails
 
 - **Zero dependency changes:** Never add packages to `go.mod` or modify `go.sum` during language hygiene passes.
-- **Preserve public contracts & compatibility:** Never rename exported symbols, CLI flags, file paths, or legacy `DOCKPULSE_*` environment variables (`DOCKPULSE_INTERVAL`, `DOCKPULSE_TAB`, `DOCKPULSE_SHOW_SWARM`, `DOCKPULSE_CONFIG`, `DOCKPULSE_SOCKET`, `DOCKPULSE_UNUSED_IMAGES`, `DOCKPULSE_SORT`).
+- **Preserve public contracts & compatibility:** Never rename exported symbols, CLI flags, config paths, or legacy `DOCKPULSE_*` environment variables (`DOCKPULSE_INTERVAL`, `DOCKPULSE_TAB`, `DOCKPULSE_SHOW_SWARM`, `DOCKPULSE_CONFIG`, `DOCKPULSE_SOCKET`, `DOCKPULSE_UNUSED_IMAGES`, `DOCKPULSE_SORT`).
 - **Preserve intentional Unicode & UTF-8 fixtures:**
-  - Do not alter TUI glyphs/box-drawing characters (`•`, `│`, `┌`, `└`, `─`, `→`, `↓`, `↑`, `✖`, `●`, `▸`, `█`, etc.).
-  - Do not alter multi-byte UTF-8 test strings intentionally used to verify rune handling (for example, Unicode `KeyRunes`, `PadLeft`/`PadRight`, or `Truncate` fuzz/unit cases in `internal/tui/components/text_test.go`, `internal/tui/keys_test.go`, `internal/tui/keys_modals_test.go`, `internal/tui/shell/keys_test.go`).
+  - Keep TUI glyphs/box-drawing characters (`•`, `│`, `┌`, `└`, `─`, `→`, `↓`, `↑`, `✖`, `●`, `▸`, `█`, etc.) untouched.
+  - Keep multi-byte UTF-8 test strings verifying rune handling in `internal/tui/components/text_test.go`, `internal/tui/keys_test.go`, `internal/tui/keys_modals_test.go`, and `internal/tui/shell/keys_test.go` untouched.
 
 ---
 
-## 2. Language Rules
+## 2. Repository Scope
 
-All newly written or audited repository artifacts must use clear, idiomatic English across:
-1. **Repository instructions & playbooks:** `AGENTS.md`, `.agents/skills/*/SKILL.md`, and Markdown docs (`README.md`, `CONTRIBUTING.md`).
-2. **Source code & tests:** Go doc comments, inline comments, error messages (`errors.New`, `fmt.Errorf`, `FormatCLIError`), user-facing CLI/TUI messages, and test failure diagnostics (`t.Errorf`, `t.Fatalf`).
-3. **Configuration & build automation:** sample YAML comments (`GenerateDefaultConfig`), `Makefile` targets/help text, `.golangci.yml`, `revive.toml`, and `.github/workflows/*.yml` step names and shell output.
+Enforce clear, idiomatic English across `AGENTS.md`, `.agents/skills/*/SKILL.md`, `README.md`, `CONTRIBUTING.md`, Go comments/errors/test diagnostics, `GenerateDefaultConfig` YAML comments, `Makefile`, `.golangci.yml`, `revive.toml`, and `.github/workflows/*.yml`.
 
 ---
 
