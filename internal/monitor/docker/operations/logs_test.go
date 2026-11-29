@@ -225,3 +225,28 @@ func TestDemuxDockerLogs_TruncatesAtLimit(t *testing.T) {
 		}
 	})
 }
+
+func TestGetContainerLogs_CLIFallback_TruncatesAtLimit(t *testing.T) {
+	origFinder := engine.DockerSocketFinder
+	origRunner := engine.DockerCLIRunner
+	defer func() {
+		engine.DockerSocketFinder = origFinder
+		engine.DockerCLIRunner = origRunner
+	}()
+
+	engine.DockerSocketFinder = func() string { return "" }
+	engine.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+		return bytes.Repeat([]byte("a"), int(engine.MaxLogReadBytes)+256), nil
+	}
+
+	logs, err := GetContainerLogs("test-c", 50)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.HasSuffix(logs, "\n... [logs truncated at 4 MiB limit]") {
+		t.Errorf("expected truncation notice suffix, got %q", logs[max(0, len(logs)-64):])
+	}
+	if int64(len(logs)) > engine.MaxLogReadBytes+64 {
+		t.Errorf("expected CLI logs bounded near MaxLogReadBytes, got %d", len(logs))
+	}
+}

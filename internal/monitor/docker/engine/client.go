@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -76,13 +77,46 @@ func RegisterHookPointers(
 	execLookPathPtr = elp
 }
 
-// DefaultCLIRunner executes a command using the detected container CLI.
-func DefaultCLIRunner(ctx context.Context, args ...string) ([]byte, error) {
-	cli := GetContainerCLI()
-	if ctx == nil {
-		return exec.Command(cli, args...).CombinedOutput()
+type cappedBuffer struct {
+	mu    sync.Mutex
+	buf   bytes.Buffer
+	limit int64
+}
+
+func (c *cappedBuffer) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.limit <= 0 {
+		return c.buf.Write(p)
 	}
-	return exec.CommandContext(ctx, cli, args...).CombinedOutput()
+	remaining := c.limit - int64(c.buf.Len())
+	if remaining <= 0 {
+		return len(p), nil
+	}
+	if int64(len(p)) > remaining {
+		c.buf.Write(p[:remaining])
+		return len(p), nil
+	}
+	return c.buf.Write(p)
+}
+
+func runBoundedCommand(ctx context.Context, limit int64, name string, args ...string) ([]byte, error) {
+	if ctx == nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.Background(), DefaultDockerTimeout)
+		defer cancel()
+	}
+	cmd := exec.CommandContext(ctx, name, args...)
+	outBuf := &cappedBuffer{limit: limit}
+	cmd.Stdout = outBuf
+	cmd.Stderr = outBuf
+	err := cmd.Run()
+	return outBuf.buf.Bytes(), err
+}
+
+// DefaultCLIRunner executes a bounded command using the detected container CLI.
+func DefaultCLIRunner(ctx context.Context, args ...string) ([]byte, error) {
+	return runBoundedCommand(ctx, MaxAPIResponseBytes, GetContainerCLI(), args...)
 }
 
 // SetCustomSocketPath sets a custom Docker socket path override.
@@ -385,7 +419,7 @@ func FetchDockerResourceJSON(sockPath, path string, target interface{}) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("Docker API %s returned status %d", path, resp.StatusCode)
+		return fmt.Errorf("Docker API %s: %w", path, ReadHTTPError(resp))
 	}
 	body, err := ReadLimited(resp.Body, MaxAPIResponseBytes)
 	if err != nil {

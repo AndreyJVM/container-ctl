@@ -115,3 +115,28 @@ func TestGetSwarmServiceLogs_EmptyID(t *testing.T) {
 		t.Errorf("expected error for empty service ID")
 	}
 }
+
+func TestGetSwarmServiceLogs_CLIFallback_TruncatesAtLimit(t *testing.T) {
+	origFinder := docker.DockerSocketFinder
+	origRunner := docker.DockerCLIRunner
+	defer func() {
+		docker.DockerSocketFinder = origFinder
+		docker.DockerCLIRunner = origRunner
+	}()
+
+	docker.DockerSocketFinder = func() string { return "" }
+	docker.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+		return []byte(strings.Repeat("b", int(docker.MaxLogReadBytes)+128)), nil
+	}
+
+	logs, err := GetSwarmServiceLogs("svc-large", 50)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.HasSuffix(logs, "\n... [logs truncated at 4 MiB limit]") {
+		t.Errorf("expected truncation notice suffix, got %q", logs[max(0, len(logs)-64):])
+	}
+	if int64(len(logs)) > docker.MaxLogReadBytes+64 {
+		t.Errorf("expected Swarm CLI logs bounded near MaxLogReadBytes, got %d", len(logs))
+	}
+}

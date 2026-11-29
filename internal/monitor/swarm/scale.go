@@ -29,17 +29,17 @@ func ScaleSwarmService(serviceID string, replicas int) error {
 	sockPath := docker.DockerSocketFinder()
 	if sockPath != "" {
 		client := docker.SocketClientFactory(sockPath)
-		if err := scaleSwarmServiceViaSocket(client, cleanID, replicas); err == nil {
-			return nil
+		if handled, err := scaleSwarmServiceViaSocket(client, cleanID, replicas); handled {
+			return err
 		}
 	}
 
 	return scaleSwarmServiceViaCLI(cleanID, replicas)
 }
 
-func scaleSwarmServiceViaSocket(client *http.Client, serviceID string, replicas int) error {
+func scaleSwarmServiceViaSocket(client *http.Client, serviceID string, replicas int) (bool, error) {
 	if client == nil {
-		return fmt.Errorf("http client is nil")
+		return false, fmt.Errorf("http client is nil")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), swarmScaleTimeout)
@@ -49,17 +49,17 @@ func scaleSwarmServiceViaSocket(client *http.Client, serviceID string, replicas 
 	inspectURL := fmt.Sprintf("http://localhost/services/%s", url.PathEscape(serviceID))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, inspectURL, nil)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	resp, doErr := client.Do(req)
 	if doErr != nil {
-		return doErr
+		return false, doErr
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("service inspect returned HTTP %d", resp.StatusCode)
+		return true, docker.ReadHTTPError(resp)
 	}
 
 	var svcInfo struct {
@@ -70,7 +70,7 @@ func scaleSwarmServiceViaSocket(client *http.Client, serviceID string, replicas 
 	}
 
 	if decErr := json.NewDecoder(io.LimitReader(resp.Body, docker.MaxAPIResponseBytes)).Decode(&svcInfo); decErr != nil {
-		return decErr
+		return false, decErr
 	}
 
 	// 2. Modify Mode.Replicated.Replicas in Spec
@@ -90,27 +90,27 @@ func scaleSwarmServiceViaSocket(client *http.Client, serviceID string, replicas 
 	// 3. Update service with new Spec
 	bodyBytes, mErr := json.Marshal(svcInfo.Spec)
 	if mErr != nil {
-		return mErr
+		return false, mErr
 	}
 
 	updateURL := fmt.Sprintf("http://localhost/services/%s/update?version=%d", url.PathEscape(serviceID), svcInfo.Version.Index)
 	postReq, postErr := http.NewRequestWithContext(ctx, http.MethodPost, updateURL, bytes.NewReader(bodyBytes))
 	if postErr != nil {
-		return postErr
+		return false, postErr
 	}
 	postReq.Header.Set("Content-Type", "application/json")
 
 	updateResp, updateDoErr := client.Do(postReq)
 	if updateDoErr != nil {
-		return updateDoErr
+		return false, updateDoErr
 	}
 	defer updateResp.Body.Close()
 
 	if updateResp.StatusCode != http.StatusOK && updateResp.StatusCode != http.StatusAccepted {
-		return fmt.Errorf("service scale update returned HTTP %d", updateResp.StatusCode)
+		return true, docker.ReadHTTPError(updateResp)
 	}
 
-	return nil
+	return true, nil
 }
 
 func scaleSwarmServiceViaCLI(serviceID string, replicas int) error {

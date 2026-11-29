@@ -110,8 +110,8 @@ func TestScaleSwarmServiceViaSocket_Errors(t *testing.T) {
 	t.Parallel()
 
 	// Nil client
-	if err := scaleSwarmServiceViaSocket(nil, "svc", 2); err == nil {
-		t.Errorf("expected error for nil http client")
+	if handled, err := scaleSwarmServiceViaSocket(nil, "svc", 2); handled || err == nil {
+		t.Errorf("expected unhandled error for nil http client, got handled=%v err=%v", handled, err)
 	}
 
 	// Server returns 404 on inspect
@@ -128,8 +128,8 @@ func TestScaleSwarmServiceViaSocket_Errors(t *testing.T) {
 		}),
 	}
 
-	if err := scaleSwarmServiceViaSocket(client404, "missing-svc", 3); err == nil || !strings.Contains(err.Error(), "HTTP 404") {
-		t.Errorf("expected 404 error from scaleSwarmServiceViaSocket, got %v", err)
+	if handled, err := scaleSwarmServiceViaSocket(client404, "missing-svc", 3); !handled || err == nil || !strings.Contains(err.Error(), "HTTP 404") {
+		t.Errorf("expected handled 404 error from scaleSwarmServiceViaSocket, got handled=%v err=%v", handled, err)
 	}
 
 	// Server returns 500 on update
@@ -153,8 +153,8 @@ func TestScaleSwarmServiceViaSocket_Errors(t *testing.T) {
 		}),
 	}
 
-	if err := scaleSwarmServiceViaSocket(client500, "err-svc", 3); err == nil || !strings.Contains(err.Error(), "HTTP 500") {
-		t.Errorf("expected HTTP 500 error on update, got %v", err)
+	if handled, err := scaleSwarmServiceViaSocket(client500, "err-svc", 3); !handled || err == nil || !strings.Contains(err.Error(), "HTTP 500: raft conflict") {
+		t.Errorf("expected handled HTTP 500 error on update, got handled=%v err=%v", handled, err)
 	}
 
 	// Server with empty Spec returning 202 Accepted
@@ -177,8 +177,39 @@ func TestScaleSwarmServiceViaSocket_Errors(t *testing.T) {
 			return serverAccepted.Client().Transport.RoundTrip(req)
 		}),
 	}
-	if err := scaleSwarmServiceViaSocket(clientAccepted, "accept-svc", 2); err != nil {
-		t.Errorf("expected success on HTTP 202 Accepted, got: %v", err)
+	if handled, err := scaleSwarmServiceViaSocket(clientAccepted, "accept-svc", 2); !handled || err != nil {
+		t.Errorf("expected handled success on HTTP 202 Accepted, got handled=%v err=%v", handled, err)
+	}
+}
+
+func TestScaleSwarmService_ExplicitHTTPErrorNotMasked(t *testing.T) {
+	origFinder := docker.DockerSocketFinder
+	origFactory := docker.SocketClientFactory
+	origRunner := docker.DockerCLIRunner
+	defer func() {
+		docker.DockerSocketFinder = origFinder
+		docker.SocketClientFactory = origFactory
+		docker.DockerCLIRunner = origRunner
+	}()
+
+	docker.DockerSocketFinder = func() string { return "/mock/docker.sock" }
+	docker.SocketClientFactory = func(_ string) *http.Client {
+		return newMockHTTPClient(func(_ *http.Request) (*http.Response, error) {
+			return mockStringResponse(http.StatusConflict, "service update out of sequence"), nil
+		})
+	}
+	cliCalled := false
+	docker.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
+		cliCalled = true
+		return nil, nil
+	}
+
+	err := ScaleSwarmService("web-svc", 2)
+	if err == nil || !strings.Contains(err.Error(), "HTTP 409: service update out of sequence") {
+		t.Fatalf("expected explicit HTTP 409 error, got %v", err)
+	}
+	if cliCalled {
+		t.Errorf("CLI fallback must not be invoked when Swarm socket returns explicit HTTP 4xx/5xx error")
 	}
 }
 

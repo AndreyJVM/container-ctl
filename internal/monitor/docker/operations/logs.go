@@ -63,6 +63,9 @@ func GetContainerLogs(containerID string, tailLines int) (string, error) {
 		}
 		return "", engine.FormatCLIError("get logs for container", containerID, out, err)
 	}
+	if int64(len(out)) > engine.MaxLogReadBytes {
+		return formatLogOutput(string(out[:engine.MaxLogReadBytes]), true), nil
+	}
 	return string(out), nil
 }
 

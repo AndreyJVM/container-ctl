@@ -49,5 +49,8 @@ func GetSwarmServiceLogs(serviceID string, tailLines int) (string, error) {
 	if err != nil {
 		return "", docker.FormatCLIError("get swarm service logs", cleanID, out, err)
 	}
+	if int64(len(out)) > docker.MaxLogReadBytes {
+		return string(out[:docker.MaxLogReadBytes]) + "\n... [logs truncated at 4 MiB limit]", nil
+	}
 	return string(out), nil
 }

@@ -426,3 +426,39 @@ func TestFindDockerSocket_RejectsUnsafeOverrides(t *testing.T) {
 		}
 	}
 }
+
+func TestCappedBuffer_TruncatesAtLimit(t *testing.T) {
+	buf := &cappedBuffer{limit: 8}
+	n, err := buf.Write([]byte("12345"))
+	if err != nil || n != 5 {
+		t.Fatalf("first write failed: n=%d err=%v", n, err)
+	}
+	n, err = buf.Write([]byte("67890"))
+	if err != nil || n != 5 {
+		t.Fatalf("second write failed: n=%d err=%v", n, err)
+	}
+	n, err = buf.Write([]byte("extra"))
+	if err != nil || n != 5 {
+		t.Fatalf("overflow write should discard cleanly: n=%d err=%v", n, err)
+	}
+	if got := buf.buf.String(); got != "12345678" {
+		t.Errorf("expected capped buffer content %q, got %q", "12345678", got)
+	}
+}
+
+func TestFetchDockerResourceJSON_IncludesHTTPErrorBody(t *testing.T) {
+	origFactory := SocketClientFactory
+	defer func() { SocketClientFactory = origFactory }()
+
+	SocketClientFactory = func(_ string) *http.Client {
+		return newMockHTTPClient(func(_ *http.Request) (*http.Response, error) {
+			return mockStringResponse(http.StatusServiceUnavailable, "daemon shutting down"), nil
+		})
+	}
+
+	var out map[string]any
+	err := FetchDockerResourceJSON("/tmp/mock.sock", "/info", &out)
+	if err == nil || !strings.Contains(err.Error(), "HTTP 503: daemon shutting down") {
+		t.Errorf("expected HTTP 503 with daemon message, got %v", err)
+	}
+}
