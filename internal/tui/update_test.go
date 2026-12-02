@@ -4,12 +4,14 @@ import (
 	"errors"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/AndreyJVM/container-ctl/internal/monitor"
 	"github.com/AndreyJVM/container-ctl/internal/testutil"
 	"github.com/AndreyJVM/container-ctl/internal/tui/actions"
+	"github.com/AndreyJVM/container-ctl/internal/tui/components"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -594,4 +596,121 @@ func TestUpdate_InspectFetchedPropagatesErrorSnippet(t *testing.T) {
 	if !strings.Contains(view, "Diagnostics:") || !strings.Contains(view, "Port bind failure") {
 		t.Errorf("expected port conflict diagnostic in rendered inspect modal, got:\n%s", view)
 	}
+}
+
+func TestUpdate_WindowSizeClampsModalScrollAndLogsRefresh(t *testing.T) {
+	t.Parallel()
+
+	t.Run("WindowSizeMsg clamps logsScroll and inspectScroll when viewport grows", func(t *testing.T) {
+		t.Parallel()
+		m := newFastTestModel()
+		m.activeModal = ModalLogs
+		m.logsLines = make([]string, 30)
+		for i := range m.logsLines {
+			m.logsLines[i] = "INFO ok"
+		}
+		m.logsScroll = 25
+
+		res, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 45}) // maxVisible = 29 -> max scroll = 1
+		updated := res.(Model)
+		if updated.logsScroll != 1 {
+			t.Errorf("expected logsScroll clamped to 1 at height=45, got %d", updated.logsScroll)
+		}
+
+		updated.activeModal = ModalInspect
+		updated.inspectCustomLines = make([]string, 30)
+		for i := range updated.inspectCustomLines {
+			updated.inspectCustomLines[i] = "inspect row"
+		}
+		updated.inspectScroll = 20
+
+		res, _ = updated.Update(tea.WindowSizeMsg{Width: 100, Height: 50}) // maxVisible = 34 -> max scroll = 0
+		updated = res.(Model)
+		if updated.inspectScroll != 0 {
+			t.Errorf("expected inspectScroll clamped to 0 at height=50, got %d", updated.inspectScroll)
+		}
+	})
+
+	t.Run("logsFetchedMsg positions scroll using modalVisibleLines and preserves filter on refresh", func(t *testing.T) {
+		t.Parallel()
+		m := newFastTestModel()
+		m.width = 100
+		m.height = 40 // maxVisible = 24
+
+		lines := make([]string, 50)
+		for i := range lines {
+			lines[i] = "INFO ok"
+		}
+
+		res, _ := m.Update(logsFetchedMsg{
+			targetName: "api",
+			targetID:   "c1",
+			lines:      lines,
+			refresh:    false,
+		})
+		updated := res.(Model)
+		if updated.activeModal != ModalLogs {
+			t.Fatalf("expected ModalLogs open")
+		}
+		if updated.logsScroll != 26 { // 50 - 24
+			t.Errorf("expected logsScroll=26 for height=40, got %d", updated.logsScroll)
+		}
+
+		// Apply filter then refresh
+		updated.setLogsFilterQuery("ERROR")
+		lines[0] = "ERROR boom"
+		res, _ = updated.Update(logsFetchedMsg{
+			targetName: "api",
+			targetID:   "c1",
+			lines:      lines,
+			refresh:    true,
+		})
+		updated = res.(Model)
+		if updated.logsFilterQuery != "ERROR" {
+			t.Errorf("expected logsFilterQuery preserved on refresh, got %q", updated.logsFilterQuery)
+		}
+		if updated.logsScroll != 0 {
+			t.Errorf("expected filtered refresh scroll=0 when only 1 line matches, got %d", updated.logsScroll)
+		}
+		if updated.actionMessage != "Logs refreshed" {
+			t.Errorf("expected 'Logs refreshed' toast, got %q", updated.actionMessage)
+		}
+	})
+}
+
+func TestUpdate_ConcurrentFetchAndSanitizeRace(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	exportDir := t.TempDir()
+
+	m := newFastTestModel()
+	m.width = 120
+	m.height = 40
+	m.showLxc = true
+
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			msg := m.FetchDataCmd()()
+			if _, ok := msg.(actions.DataFetchedMsg); !ok {
+				t.Errorf("goroutine %d: expected actions.DataFetchedMsg, got %T", idx, msg)
+			}
+
+			lines := []string{
+				"INFO connecting to 10.20.30.40 via /home/deploy/cfg.yaml",
+				"Authorization: Bearer tok_secret_abc_1234",
+			}
+			_, res := components.SanitizeLines(lines, components.DefaultAISafeOptions())
+			path, err := actions.WriteSanitizedExport(exportDir, "api-svc", "logs", res.Text, res.Summary())
+			if err != nil {
+				t.Errorf("goroutine %d: WriteSanitizedExport failed: %v", idx, err)
+				return
+			}
+			if path == "" {
+				t.Errorf("goroutine %d: expected non-empty export path", idx)
+			}
+		}(i)
+	}
+	wg.Wait()
 }

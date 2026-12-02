@@ -744,3 +744,7 @@ func (m Model) InspectCopyID() string {
 func (m Model) InspectCustomTitle() string {
 	return m.inspectCustomTitle
 }
+
+func (m Model) modalVisibleLines() int {
+	return modals.CalculateVisibleRows(m.height, modals.DefaultMaxVisibleLogs)
+}

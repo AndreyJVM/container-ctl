@@ -314,13 +314,14 @@ func renderEmptyContainersNotice(ctx *DockerContext, s *strings.Builder) {
 
 func renderFilterAndSortBadges(ctx *DockerContext, s *strings.Builder) {
 	if ctx.IsFiltering {
-		s.WriteString("  " + theme.YellowStyle.Render(fmt.Sprintf("[Search: %s█]", ctx.FilterQuery)) + "  " + theme.DimStyle.Render("(Enter: apply, Esc: cancel)") + "\n\n")
+		s.WriteString(renderSearchBanner(true, ctx.FilterQuery, len(ctx.Containers), ctx.TotalContainersCount))
 		return
 	}
 
 	var statusBadges []string
 	if ctx.FilterQuery != "" {
-		statusBadges = append(statusBadges, theme.ActiveTabStyle.Render(fmt.Sprintf("[Filter: %s]", ctx.FilterQuery))+"  "+theme.DimStyle.Render(fmt.Sprintf("(%d of %d containers)", len(ctx.Containers), ctx.TotalContainersCount)))
+		total := max(ctx.TotalContainersCount, len(ctx.Containers))
+		statusBadges = append(statusBadges, theme.ActiveTabStyle.Render(fmt.Sprintf("[Filter: %s]", ctx.FilterQuery))+"  "+theme.DimStyle.Render(fmt.Sprintf("(%d of %d containers, Esc: reset)", len(ctx.Containers), total)))
 	}
 	if ctx.SortMode > 0 && ctx.SortMode < len(ctx.SortNames) {
 		statusBadges = append(statusBadges, theme.CyanStyle.Render(fmt.Sprintf("Sort: %s", ctx.SortNames[ctx.SortMode])))
@@ -331,8 +332,7 @@ func renderFilterAndSortBadges(ctx *DockerContext, s *strings.Builder) {
 }
 
 func renderNoContainersFoundNotice(ctx *DockerContext, s *strings.Builder) {
-	s.WriteString("  " + theme.YellowStyle.Render(fmt.Sprintf("No containers found matching %q.", ctx.FilterQuery)) + "\n")
-	s.WriteString("  " + theme.DimStyle.Render("Press Esc to clear search filter.") + "\n")
+	s.WriteString(renderNoFilterMatches("containers", ctx.FilterQuery))
 }
 
 func renderContainerTable(ctx *DockerContext, s *strings.Builder) {

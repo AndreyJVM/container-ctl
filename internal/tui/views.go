@@ -108,6 +108,7 @@ func (m Model) View() string {
 		ActiveModal:   string(m.activeModal),
 		PruneConfirm:  m.pruneConfirm,
 		IsFiltering:   m.isFiltering,
+		LogsFiltering: m.logsFiltering,
 		FilterQuery:   m.filterQuery,
 		Width:         m.width,
 		ShellActive:   m.embeddedShell != nil,
@@ -226,6 +227,10 @@ func (m Model) renderImagesTab() string {
 
 func (m Model) renderComposeTab() string {
 	compose := m.getFilteredCompose()
+	maxRows := 0
+	if m.height > 0 {
+		maxRows = max(1, m.calculateTableMaxRows(0)/5)
+	}
 	return views.RenderCompose(views.ComposeContext{
 		Projects:           compose,
 		TotalProjectsCount: len(m.compose),
@@ -234,6 +239,7 @@ func (m Model) renderComposeTab() string {
 		IsFiltering:        m.isFiltering,
 		FilterQuery:        m.filterQuery,
 		Width:              m.width,
+		MaxRows:            maxRows,
 	})
 }
 
@@ -292,14 +298,14 @@ func (m Model) renderLxcTab() string {
 }
 
 func (m Model) renderLogsModal() string {
-	return modals.RenderLogsWithMatcher(m.logsLines, m.logsScroll, m.logsTargetName, m.logsTargetID, m.width, m.getLogsMatcher(), m.logsFiltering)
+	return modals.RenderLogsWithSize(m.logsLines, m.logsScroll, m.logsTargetName, m.logsTargetID, m.width, m.height, m.getLogsMatcher(), m.logsFiltering)
 }
 
 func (m Model) renderInspectModal() string {
 	if len(m.inspectCustomLines) > 0 {
-		return modals.RenderInspectLines(m.inspectCustomTitle, m.inspectCustomLines, m.inspectScroll)
+		return modals.RenderInspectLinesWithSize(m.inspectCustomTitle, m.inspectCustomLines, m.inspectScroll, m.width, m.height)
 	}
-	return modals.RenderInspect(m.inspectTarget, m.inspectScroll)
+	return modals.RenderInspectWithSize(m.inspectTarget, m.inspectScroll, m.width, m.height)
 }
 
 func (m Model) resourceSnapshot() monitor.ResourceSnapshot {

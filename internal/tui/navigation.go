@@ -141,6 +141,7 @@ func (m *Model) cycleTab(delta int) {
 				m.activeTab = maxT
 			}
 		}
+		m.isFiltering = false
 		return
 	}
 
@@ -154,6 +155,7 @@ func (m *Model) cycleTab(delta int) {
 	if currIdx == -1 {
 		if tabID, ok := TabIDFromModuleID(visible[0].ID); ok {
 			m.activeTab = tabID
+			m.isFiltering = false
 		}
 		return
 	}
@@ -161,6 +163,7 @@ func (m *Model) cycleTab(delta int) {
 	nextIdx := cycleIndex(currIdx, delta, len(visible))
 	if tabID, ok := TabIDFromModuleID(visible[nextIdx].ID); ok {
 		m.activeTab = tabID
+		m.isFiltering = false
 	}
 }
 
@@ -183,6 +186,7 @@ func (m *Model) setTabByIndex(index int) bool {
 	tabID, mapped := TabIDFromModuleID(visible[index-1].ID)
 	if mapped {
 		m.activeTab = tabID
+		m.isFiltering = false
 		return true
 	}
 	return false
@@ -192,6 +196,7 @@ func (m *Model) setTabByIndex(index int) bool {
 func (m *Model) setTab(tab TabID) {
 	if tab >= TabDocker && tab <= TabCount {
 		m.activeTab = tab
+		m.isFiltering = false
 	}
 }
 

@@ -74,18 +74,11 @@ func RenderLxc(ctx LxcContext) string {
 		return s.String()
 	}
 
-	if ctx.IsFiltering {
-		s.WriteString("  " + theme.YellowStyle.Render(fmt.Sprintf("[Search: %s█]", ctx.FilterQuery)) + "  " + theme.DimStyle.Render("(Enter: apply, Esc: cancel)") + "\n\n")
-	} else if ctx.FilterQuery != "" {
-		badge := theme.ActiveTabStyle.Render(fmt.Sprintf("Filter: %s", ctx.FilterQuery)) + "  " +
-			theme.DimStyle.Render(fmt.Sprintf("(Found: %d of %d, Esc: reset)", len(ctx.Containers), ctx.TotalCount))
-		s.WriteString("  " + badge + "\n\n")
-	}
+	s.WriteString(renderSearchBanner(ctx.IsFiltering, ctx.FilterQuery, len(ctx.Containers), ctx.TotalCount))
 
 	if len(ctx.Containers) == 0 {
 		if ctx.FilterQuery != "" {
-			s.WriteString("  " + theme.YellowStyle.Render(fmt.Sprintf("No LXC containers found matching %q.", ctx.FilterQuery)) + "\n")
-			s.WriteString("  " + theme.DimStyle.Render("Press Esc to clear search filter.") + "\n")
+			s.WriteString(renderNoFilterMatches("LXC containers", ctx.FilterQuery))
 		} else {
 			s.WriteString("  " + theme.DimStyle.Render("No LXC containers found.") + "\n")
 		}

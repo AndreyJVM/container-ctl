@@ -67,6 +67,7 @@ type FooterContext struct {
 	ActiveModal   string
 	PruneConfirm  int
 	IsFiltering   bool
+	LogsFiltering bool
 	FilterQuery   string
 	Width         int
 	ShellActive   bool
@@ -101,13 +102,31 @@ func footerJoin(parts ...string) string {
 	return strings.Join(parts, "  |  ")
 }
 
+func renderSearchBanner(isFiltering bool, filterQuery string, matchedCount, totalCount int) string {
+	if isFiltering {
+		return "  " + theme.YellowStyle.Render(fmt.Sprintf("[Search: %s█]", filterQuery)) + "  " + theme.DimStyle.Render("(Enter: apply, Esc: cancel)") + "\n\n"
+	}
+	if filterQuery != "" {
+		total := max(totalCount, matchedCount)
+		badge := theme.ActiveTabStyle.Render(fmt.Sprintf("Filter: %s", filterQuery)) + "  " +
+			theme.DimStyle.Render(fmt.Sprintf("(Found: %d of %d, Esc: reset)", matchedCount, total))
+		return "  " + badge + "\n\n"
+	}
+	return ""
+}
+
+func renderNoFilterMatches(noun, filterQuery string) string {
+	return "  " + theme.YellowStyle.Render(fmt.Sprintf("No %s found matching %q.", noun, filterQuery)) + "\n" +
+		"  " + theme.DimStyle.Render("Press Esc to clear search filter.") + "\n"
+}
+
 // RenderFooter renders the bottom hotkeys guide.
 func RenderFooter(ctx FooterContext) string {
 	var content string
 
 	switch {
 	case ctx.ActiveModal != "":
-		content = renderModalFooter(ctx.ActiveModal, ctx.PruneConfirm)
+		content = renderModalFooter(ctx.ActiveModal, ctx.PruneConfirm, ctx.LogsFiltering)
 	case ctx.ShellActive:
 		content = renderShellFooter(ctx.ShellFocused)
 	case ctx.ActiveTab == 1:
@@ -150,7 +169,7 @@ func RenderFooter(ctx FooterContext) string {
 		theme.FooterStyle.Render(content)
 }
 
-func renderModalFooter(activeModal string, pruneConfirm int) string {
+func renderModalFooter(activeModal string, pruneConfirm int, logsFiltering bool) string {
 	if spec, ok := confirmModalFooters[activeModal]; ok {
 		confirmBtn := footerHint("Y", "Confirm ("+spec.action+")")
 		if spec.danger {
@@ -175,6 +194,9 @@ func renderModalFooter(activeModal string, pruneConfirm int) string {
 		}
 		return footerJoin(footerHint("1-4", "Select Action"), footerHint("Esc / Q", "Close"))
 	case "logs":
+		if logsFiltering {
+			return renderFilterInputFooter()
+		}
 		return footerJoin(
 			footerHint("/", "Search"),
 			footerHint("r", "Refresh"),
@@ -186,7 +208,7 @@ func renderModalFooter(activeModal string, pruneConfirm int) string {
 		)
 	default:
 		return footerJoin(
-			footerHint("y", "Copy"),
+			footerHint("y", "Copy ID"),
 			footerHint("s", "Safe Copy"),
 			footerHint("w", "Export"),
 			footerHint("g/G", "Top/End"),

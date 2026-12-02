@@ -33,6 +33,9 @@ func TestRenderRemoveImage(t *testing.T) {
 	if !strings.Contains(viewInUse, "Warning: Image is currently in use by containers") {
 		t.Errorf("expected in-use warning in modal, got: %s", viewInUse)
 	}
+	if strings.Contains(viewInUse, "Warning: Warning:") {
+		t.Errorf("unexpected duplicate Warning prefix in modal, got: %s", viewInUse)
+	}
 }
 
 func TestRenderRemoveNetwork(t *testing.T) {

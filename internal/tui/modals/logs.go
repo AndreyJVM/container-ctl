@@ -30,8 +30,35 @@ func RenderLogs(lines []string, scroll int, targetName, targetID string, width i
 	return RenderLogsWithMatcher(lines, scroll, targetName, targetID, width, NewLogMatcher(filterQuery), isInputActive)
 }
 
+// CalculateVisibleRows computes modal visible row count from terminal height while preserving defaultRows when height is unset.
+func CalculateVisibleRows(termHeight, defaultRows int) int {
+	if defaultRows <= 0 {
+		defaultRows = DefaultMaxVisibleLogs
+	}
+	if termHeight <= 0 {
+		return defaultRows
+	}
+	return max(6, termHeight-16)
+}
+
+// ClampModalScroll clamps a modal scroll offset to valid bounds for the given line count and viewport height.
+func ClampModalScroll(scroll, total, maxVisible int) int {
+	if maxVisible <= 0 {
+		maxVisible = DefaultMaxVisibleLogs
+	}
+	if total <= maxVisible || scroll <= 0 {
+		return 0
+	}
+	return min(scroll, total-maxVisible)
+}
+
 // RenderLogsWithMatcher renders the log viewer modal using a precompiled LogMatcher.
 func RenderLogsWithMatcher(lines []string, scroll int, targetName, targetID string, width int, lm LogMatcher, isInputActive bool) string {
+	return RenderLogsWithSize(lines, scroll, targetName, targetID, width, 0, lm, isInputActive)
+}
+
+// RenderLogsWithSize renders the log viewer modal using terminal width/height and a precompiled LogMatcher.
+func RenderLogsWithSize(lines []string, scroll int, targetName, targetID string, width, height int, lm LogMatcher, isInputActive bool) string {
 	var s strings.Builder
 
 	title := fmt.Sprintf("LOGS: %s (%s)", theme.BoldStyle.Render(targetName), theme.DimStyle.Render(targetID))
@@ -77,7 +104,8 @@ func RenderLogsWithMatcher(lines []string, scroll int, targetName, targetID stri
 		return theme.BoxStyle.Render(s.String())
 	}
 
-	start, end := calculateLogRange(len(displayLines), scroll, DefaultMaxVisibleLogs)
+	maxVisible := CalculateVisibleRows(height, DefaultMaxVisibleLogs)
+	start, end := calculateLogRange(len(displayLines), scroll, maxVisible)
 	maxLineWidth := max(MinLogLineWidth, width-LogModalBorderMargin)
 
 	for i := start; i < end; i++ {
@@ -89,9 +117,9 @@ func RenderLogsWithMatcher(lines []string, scroll int, targetName, targetID stri
 	}
 
 	if filterQuery != "" {
-		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render(fmt.Sprintf("[Lines %d-%d of %d matches (%d total)]  •  [y/s] Safe copy  •  [w] Export  •  [/] Search", start+1, end, len(displayLines), len(lines)))))
+		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render(fmt.Sprintf("[Lines %d-%d of %d matches (%d total)]  •  [r] Refresh  •  [y/s] Safe copy  •  [w] Export  •  [/] Search  •  [Esc] Clear", start+1, end, len(displayLines), len(lines)))))
 	} else {
-		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render(fmt.Sprintf("[Lines %d-%d of %d]  •  ↑/↓/PgUp/PgDn Scroll  •  [/] Search  •  [y/s] Safe copy  •  [w] Export  •  [q] Close", start+1, end, len(lines)))))
+		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render(fmt.Sprintf("[Lines %d-%d of %d]  •  ↑/↓/PgUp/PgDn Scroll  •  [/] Search  •  [r] Refresh  •  [y/s] Safe copy  •  [w] Export  •  [q] Close", start+1, end, len(lines)))))
 	}
 
 	return theme.BoxStyle.Render(s.String())

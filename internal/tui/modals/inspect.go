@@ -8,6 +8,7 @@ import (
 	"github.com/AndreyJVM/container-ctl/internal/monitor"
 	"github.com/AndreyJVM/container-ctl/internal/tui/components"
 	"github.com/AndreyJVM/container-ctl/internal/tui/theme"
+	"github.com/charmbracelet/lipgloss"
 )
 
 // Constants for inspect modal constraints.
@@ -452,25 +453,42 @@ func BuildLxcInspectLines(c monitor.LxcContainer, rawInfo string) []string {
 
 // RenderInspectLines renders an inspection modal with custom title and lines.
 func RenderInspectLines(title string, lines []string, scrollOpts ...int) string {
-	var s strings.Builder
-
-	s.WriteString(theme.TitleStyle.Render(title) + "\n\n")
-
 	scroll := 0
 	if len(scrollOpts) > 0 {
 		scroll = scrollOpts[0]
 	}
+	return RenderInspectLinesWithSize(title, lines, scroll, 0, 0)
+}
 
-	if len(lines) <= DefaultMaxVisibleInspect {
+// RenderInspectLinesWithSize renders an inspection modal constrained to optional terminal width and height.
+func RenderInspectLinesWithSize(title string, lines []string, scroll, width, height int) string {
+	var s strings.Builder
+
+	s.WriteString(theme.TitleStyle.Render(title) + "\n\n")
+
+	maxVisible := CalculateVisibleRows(height, DefaultMaxVisibleInspect)
+	maxLineWidth := 0
+	if width > 0 {
+		maxLineWidth = max(MinLogLineWidth, width-LogModalBorderMargin)
+	}
+	formatLine := func(l string) string {
+		if maxLineWidth > 0 && lipgloss.Width(l) > maxLineWidth {
+			return lipgloss.NewStyle().MaxWidth(maxLineWidth).Render(l)
+		}
+		return l
+	}
+
+	if len(lines) <= maxVisible {
 		for _, l := range lines {
-			s.WriteString("  " + l + "\n")
+			s.WriteString("  " + formatLine(l) + "\n")
 		}
+		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render("[y] Copy ID  •  [s] Safe copy  •  [w] Export  •  [Esc / Q] Close")))
 	} else {
-		start, end := calculateLogRange(len(lines), scroll, DefaultMaxVisibleInspect)
+		start, end := calculateLogRange(len(lines), scroll, maxVisible)
 		for i := start; i < end; i++ {
-			s.WriteString("  " + lines[i] + "\n")
+			s.WriteString("  " + formatLine(lines[i]) + "\n")
 		}
-		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render(fmt.Sprintf("[Lines %d-%d of %d]  •  ↑/↓/PgUp/PgDn Scroll  •  [y] Copy ID  •  [s] Safe copy  •  [w] Export", start+1, end, len(lines)))))
+		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render(fmt.Sprintf("[Lines %d-%d of %d]  •  ↑/↓/PgUp/PgDn Scroll  •  [y] Copy ID  •  [s] Safe copy  •  [w] Export  •  [Esc / Q] Close", start+1, end, len(lines)))))
 	}
 
 	return theme.BoxStyle.Render(s.String())
@@ -478,9 +496,18 @@ func RenderInspectLines(title string, lines []string, scrollOpts ...int) string 
 
 // RenderInspect renders the detailed container inspection modal with optional scrolling.
 func RenderInspect(d monitor.ContainerDetail, scrollOpts ...int) string {
+	scroll := 0
+	if len(scrollOpts) > 0 {
+		scroll = scrollOpts[0]
+	}
+	return RenderInspectWithSize(d, scroll, 0, 0)
+}
+
+// RenderInspectWithSize renders the detailed container inspection modal constrained to optional terminal width and height.
+func RenderInspectWithSize(d monitor.ContainerDetail, scroll, width, height int) string {
 	title := fmt.Sprintf("CONTAINER INSPECTION: %s", theme.BoldStyle.Render(d.Name))
 	lines := BuildInspectLines(d)
-	return RenderInspectLines(title, lines, scrollOpts...)
+	return RenderInspectLinesWithSize(title, lines, scroll, width, height)
 }
 
 func maskKeyValueDisplay(key, val string) string {

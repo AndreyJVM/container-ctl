@@ -177,3 +177,47 @@ func TestFilterLogsWithMatcher(t *testing.T) {
 		t.Errorf("expected fallback match for ERROR, got %v", got)
 	}
 }
+
+func TestCalculateVisibleRowsAndClampModalScroll(t *testing.T) {
+	t.Parallel()
+
+	if got := CalculateVisibleRows(0, DefaultMaxVisibleLogs); got != DefaultMaxVisibleLogs {
+		t.Errorf("CalculateVisibleRows(0) = %d, want %d", got, DefaultMaxVisibleLogs)
+	}
+	if got := CalculateVisibleRows(18, DefaultMaxVisibleLogs); got != 6 {
+		t.Errorf("CalculateVisibleRows(18) = %d, want 6", got)
+	}
+	if got := CalculateVisibleRows(50, DefaultMaxVisibleLogs); got != 34 {
+		t.Errorf("CalculateVisibleRows(50) = %d, want 34", got)
+	}
+
+	if got := ClampModalScroll(25, 30, 8); got != 22 {
+		t.Errorf("ClampModalScroll(25, 30, 8) = %d, want 22", got)
+	}
+	if got := ClampModalScroll(5, 10, 18); got != 0 {
+		t.Errorf("ClampModalScroll(5, 10, 18) = %d, want 0", got)
+	}
+	if got := ClampModalScroll(-3, 50, 18); got != 0 {
+		t.Errorf("ClampModalScroll(-3, 50, 18) = %d, want 0", got)
+	}
+}
+
+func TestRenderLogsWithSize(t *testing.T) {
+	t.Parallel()
+
+	lines := make([]string, 30)
+	for i := range lines {
+		lines[i] = "INFO request ok"
+	}
+	lines[1] = "ERROR upstream timeout"
+
+	shortView := RenderLogsWithSize(lines, 0, "api", "c1", 80, 24, LogMatcher{}, false)
+	if !strings.Contains(shortView, "[Lines 1-8 of 30]") || !strings.Contains(shortView, "[r] Refresh") {
+		t.Errorf("expected 8 visible rows and refresh hint for height=24, got:\n%s", shortView)
+	}
+
+	filteredView := RenderLogsWithSize(lines, 0, "api", "c1", 80, 24, NewLogMatcher("ERROR"), false)
+	if !strings.Contains(filteredView, "[Esc] Clear") || !strings.Contains(filteredView, "[Lines 1-1 of 1 matches (30 total)]") {
+		t.Errorf("expected filtered footer hints with Esc Clear, got:\n%s", filteredView)
+	}
+}

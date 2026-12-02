@@ -1936,3 +1936,127 @@ func TestModelDependencySummariesInModalsAndToasts(t *testing.T) {
 		t.Errorf("expected inline dependency context in compose stop toast, got %q", updatedComposeStop.actionMessage)
 	}
 }
+
+func TestModalErgonomics_LogsRefreshSizingAndInspectExport(t *testing.T) {
+	t.Run("logs filter typing displays filter footer and zero-match copy/export show clear toasts", func(t *testing.T) {
+		m := newFastTestModel()
+		m.width = 100
+		m.height = 30
+		m.activeModal = ModalLogs
+		m.logsTargetName = "api"
+		m.logsTargetID = "c1"
+		m.logsLines = []string{"INFO boot complete"}
+
+		// Start filter typing inside logs modal
+		res, _ := m.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
+		m = res.(Model)
+		if !m.logsFiltering {
+			t.Fatalf("expected logsFiltering=true after '/'")
+		}
+		if view := m.View(); !strings.Contains(view, "[Enter] Apply Filter") || !strings.Contains(view, "[Esc] Cancel") {
+			t.Errorf("expected filter input footer while typing in logs search, got:\n%s", view)
+		}
+
+		// Apply a non-matching query
+		for _, r := range "FATAL" {
+			res, _ = m.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+			m = res.(Model)
+		}
+		res, _ = m.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyEnter})
+		m = res.(Model)
+
+		res, _ = m.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+		m = res.(Model)
+		if m.actionMessage != "No matching logs to copy" {
+			t.Errorf("expected zero-match copy toast, got %q", m.actionMessage)
+		}
+
+		res, expCmd := m.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}})
+		m = res.(Model)
+		if expCmd != nil {
+			t.Errorf("expected nil export cmd when filtered logs are empty")
+		}
+		if m.actionMessage != "No matching logs to export" {
+			t.Errorf("expected zero-match export toast, got %q", m.actionMessage)
+		}
+	})
+
+	t.Run("swarm log refresh preserves single Swarm prefix", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		m := newFastTestModel()
+		m.activeModal = ModalLogs
+		m.logsTargetName = "Swarm: api-svc"
+		m.logsTargetID = "svc-123"
+
+		_, cmd := m.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+		if cmd == nil {
+			t.Fatalf("expected non-nil refresh cmd for Swarm logs")
+		}
+		msg := cmd().(logsFetchedMsg)
+		if msg.targetName != "Swarm: api-svc" {
+			t.Errorf("expected targetName 'Swarm: api-svc' without duplicate prefix, got %q", msg.targetName)
+		}
+	})
+
+	t.Run("dynamic modal scrolling adapts to terminal height", func(t *testing.T) {
+		m := newFastTestModel()
+		m.width = 100
+		m.height = 24 // maxVisible = 8
+		m.activeModal = ModalLogs
+		m.logsLines = make([]string, 30)
+		for i := range m.logsLines {
+			m.logsLines[i] = "log line"
+		}
+
+		res, _ := m.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'G'}})
+		m = res.(Model)
+		if m.logsScroll != 22 { // 30 - 8
+			t.Errorf("expected logsScroll=22 at height=24, got %d", m.logsScroll)
+		}
+
+		m.height = 50 // maxVisible = 34 (> 30)
+		res, _ = m.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'G'}})
+		m = res.(Model)
+		if m.logsScroll != 0 {
+			t.Errorf("expected logsScroll=0 when all 30 lines fit at height=50, got %d", m.logsScroll)
+		}
+	})
+
+	t.Run("inspect export uses readable custom title target and y falls back gracefully", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", t.TempDir())
+		m := newFastTestModel()
+		m.activeModal = ModalInspect
+		m.inspectCustomTitle = "NETWORK INSPECTION: app-net"
+		m.inspectCustomLines = []string{"ID: net123hash", "Subnet: 172.25.0.0/16"}
+		m.inspectCopyID = "net123hash"
+
+		_, cmd := m.handleInspectModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}})
+		if cmd == nil {
+			t.Fatalf("expected export cmd for network inspect")
+		}
+		expMsg := cmd().(actions.ExportResultMsg)
+		if expMsg.Err != nil {
+			t.Fatalf("unexpected export err: %v", expMsg.Err)
+		}
+		if !strings.Contains(expMsg.Path, "inspect-app-net-") {
+			t.Errorf("expected readable network target in export path, got %q", expMsg.Path)
+		}
+		data, err := os.ReadFile(expMsg.Path)
+		if err != nil {
+			t.Fatalf("read exported file: %v", err)
+		}
+		if !strings.Contains(string(data), "# Target: app-net") {
+			t.Errorf("expected readable target header in exported file:\n%s", string(data))
+		}
+
+		// When inspectCopyID and inspectTarget.ID are empty, fall back to Name or show toast
+		m.inspectCopyID = ""
+		m.inspectTarget.ID = ""
+		m.inspectTarget.Name = ""
+		res, _ := m.handleInspectModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+		m = res.(Model)
+		if m.actionMessage != "No target ID available to copy" {
+			t.Errorf("expected missing target ID toast, got %q", m.actionMessage)
+		}
+	})
+}

@@ -512,3 +512,26 @@ func TestBuildLxcInspectLines(t *testing.T) {
 		t.Errorf("expected sensitive token masked in BuildLxcInspectLines output:\n%s", joined)
 	}
 }
+
+func TestRenderInspectWithSize_ResizeAndWideANSI(t *testing.T) {
+	t.Parallel()
+
+	lines := make([]string, 20)
+	for i := range lines {
+		lines[i] = "detail line"
+	}
+	lines[0] = "\x1b[32mKEY:\x1b[0m " + strings.Repeat("A", 140)
+
+	shortView := RenderInspectLinesWithSize("NETWORK INSPECTION: app-net", lines, 0, 50, 22)
+	if !strings.Contains(shortView, "[Lines 1-6 of 20]") || !strings.Contains(shortView, "[Esc / Q] Close") {
+		t.Errorf("expected 6 visible inspect rows and close hint for height=22, got:\n%s", shortView)
+	}
+	if strings.Contains(shortView, strings.Repeat("A", 80)) {
+		t.Errorf("expected long inspect line constrained for width=50, got:\n%s", shortView)
+	}
+
+	fewView := RenderInspectLinesWithSize("VOLUME INSPECTION: vol-1", lines[:4], 0, 100, 30)
+	if !strings.Contains(fewView, "[y] Copy ID") || !strings.Contains(fewView, "[w] Export") {
+		t.Errorf("expected action hint line even when all inspect lines fit, got:\n%s", fewView)
+	}
+}

@@ -18,6 +18,7 @@ type ComposeContext struct {
 	IsFiltering        bool
 	FilterQuery        string
 	Width              int
+	MaxRows            int
 }
 
 // RenderCompose renders the Compose Stacks tab.
@@ -29,20 +30,21 @@ func RenderCompose(ctx ComposeContext) string {
 		count = ctx.TotalProjectsCount
 	}
 
-	s.WriteString(theme.TitleStyle.Render(fmt.Sprintf("DOCKER COMPOSE PROJECTS (%d)", count)) + "\n\n")
-
-	if ctx.IsFiltering {
-		s.WriteString("  " + theme.YellowStyle.Render(fmt.Sprintf("[Search: %s█]", ctx.FilterQuery)) + "  " + theme.DimStyle.Render("(Enter: apply, Esc: cancel)") + "\n\n")
-	} else if ctx.FilterQuery != "" {
-		badge := theme.ActiveTabStyle.Render(fmt.Sprintf("Filter: %s", ctx.FilterQuery)) + "  " +
-			theme.DimStyle.Render(fmt.Sprintf("(Found: %d of %d, Esc: reset)", len(ctx.Projects), ctx.TotalProjectsCount))
-		s.WriteString("  " + badge + "\n\n")
+	start, end := 0, len(ctx.Projects)
+	summaryLine := theme.TitleStyle.Render(fmt.Sprintf("DOCKER COMPOSE PROJECTS (%d)", count))
+	if ctx.MaxRows > 0 && len(ctx.Projects) > ctx.MaxRows {
+		start, end = components.CalculateTableWindow(len(ctx.Projects), ctx.CursorIdx, ctx.MaxRows)
+		if badge := components.FormatWindowBadge(start, end, len(ctx.Projects)); badge != "" {
+			summaryLine += "   " + theme.CyanStyle.Render(badge)
+		}
 	}
+	s.WriteString(summaryLine + "\n\n")
+
+	s.WriteString(renderSearchBanner(ctx.IsFiltering, ctx.FilterQuery, len(ctx.Projects), ctx.TotalProjectsCount))
 
 	if len(ctx.Projects) == 0 {
 		if ctx.FilterQuery != "" {
-			s.WriteString("  " + theme.YellowStyle.Render(fmt.Sprintf("No Compose projects found matching %q.", ctx.FilterQuery)) + "\n")
-			s.WriteString("  " + theme.DimStyle.Render("Press Esc to clear search filter.") + "\n")
+			s.WriteString(renderNoFilterMatches("Compose projects", ctx.FilterQuery))
 		} else {
 			s.WriteString("  " + theme.DimStyle.Render("No Docker Compose projects detected (missing com.docker.compose.project labels).") + "\n")
 		}
@@ -51,7 +53,8 @@ func RenderCompose(ctx ComposeContext) string {
 
 	contentWidth := max(ctx.Width-4, 65)
 
-	for i, p := range ctx.Projects {
+	for i := start; i < end; i++ {
+		p := ctx.Projects[i]
 		prefix := "  "
 		statusDisp := ctx.FormatStatus(p.Status, p.StatusDisplay)
 		headerTitle := fmt.Sprintf("┌─ %s  [%s]  (Services up: %d/%d)",
@@ -79,6 +82,17 @@ func RenderCompose(ctx ComposeContext) string {
 			))
 		}
 		s.WriteString("└" + strings.Repeat("─", contentWidth) + "\n\n")
+	}
+
+	if start > 0 || end < len(ctx.Projects) {
+		var hints []string
+		if start > 0 {
+			hints = append(hints, fmt.Sprintf("▲ %d more above", start))
+		}
+		if end < len(ctx.Projects) {
+			hints = append(hints, fmt.Sprintf("▼ %d more below", len(ctx.Projects)-end))
+		}
+		s.WriteString("  " + theme.DimStyle.Render(strings.Join(hints, "  │  ")) + "\n")
 	}
 
 	return s.String()

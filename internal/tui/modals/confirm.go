@@ -136,7 +136,7 @@ func RenderRemoveImageWithImpact(imageName, imageID string, inUse bool, impact m
 
 	effectiveInUse := inUse || impact.RunningCount > 0 || impact.StoppedCount > 0 || impact.Protected
 	if effectiveInUse {
-		s.WriteString(fmt.Sprintf("  %s %s\n\n", theme.RedStyle.Render("Warning:"), "Warning: Image is currently in use by containers. Force removal (-f) will be applied."))
+		s.WriteString(fmt.Sprintf("  %s %s\n\n", theme.RedStyle.Render("Warning:"), "Image is currently in use by containers. Force removal (-f) will be applied."))
 	} else {
 		s.WriteString(fmt.Sprintf("  %s %s\n\n", theme.YellowStyle.Render("Warning:"), "The Docker image will be deleted (docker rmi)."))
 	}

@@ -463,3 +463,84 @@ func TestHandleMainKeys_FilteringGuards(t *testing.T) {
 		}
 	}
 }
+
+func TestFilterZeroMatchResetCursorAndTabSwitch(t *testing.T) {
+	t.Parallel()
+
+	t.Run("zero-match filter shows empty state and Esc restores list and clamps cursor", func(t *testing.T) {
+		t.Parallel()
+		m := newFastTestModel()
+		m.width = 110
+		m.height = 35
+		m.showLxc = true
+		m.dockerInfo.Status = "running"
+		m.dockerInfo.Containers = []monitor.ContainerItem{
+			testutil.AContainer(testutil.WithID("c1"), testutil.WithName("api-web"), testutil.WithState("running", "Up 1h")),
+			testutil.AContainer(testutil.WithID("c2"), testutil.WithName("worker"), testutil.WithState("running", "Up 1h")),
+		}
+		m.compose = []monitor.ComposeProject{
+			{Name: "core-stack", Status: "running", TotalServices: 1, RunningServices: 1},
+		}
+		m.lxc = monitor.LxcSummary{
+			Available: true,
+			Status:    monitor.LxcStatusAvailable,
+			Backend:   "incus",
+			Containers: []monitor.LxcContainer{
+				{Name: "ubuntu-box", State: "running", Type: "container"},
+			},
+		}
+
+		for _, tab := range []TabID{TabDocker, TabCompose, TabLxc} {
+			m.setTab(tab)
+			m.SetCursorForTesting(1)
+			m.isFiltering = true
+			for _, r := range "nomatch-xyz" {
+				res, _ := m.handleFilterInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+				m = res.(Model)
+			}
+			res, _ := m.handleFilterInput(tea.KeyMsg{Type: tea.KeyEnter})
+			m = res.(Model)
+			if m.isFiltering {
+				t.Fatalf("tab %v: expected isFiltering=false after Enter", tab)
+			}
+			if v := m.View(); !strings.Contains(v, `matching "nomatch-xyz"`) || !strings.Contains(v, "Esc: reset") {
+				t.Errorf("tab %v: expected zero-match message and Esc reset hint in view, got:\n%s", tab, v)
+			}
+
+			res, _ = m.handleMainKeys(tea.KeyMsg{Type: tea.KeyEsc})
+			m = res.(Model)
+			if m.filterQuery != "" {
+				t.Errorf("tab %v: expected filterQuery cleared on Esc, got %q", tab, m.filterQuery)
+			}
+			if m.activeListLength() == 0 {
+				t.Errorf("tab %v: expected restored items after Esc reset", tab)
+			}
+			if m.activeCursor() >= m.activeListLength() {
+				t.Errorf("tab %v: cursor %d out of bounds for length %d", tab, m.activeCursor(), m.activeListLength())
+			}
+		}
+	})
+
+	t.Run("switching tabs resets active filter typing mode", func(t *testing.T) {
+		t.Parallel()
+		m := newFastTestModel()
+		m.activeTab = TabDocker
+		m.isFiltering = true
+
+		m.nextTab()
+		if m.isFiltering {
+			t.Errorf("expected nextTab to clear isFiltering")
+		}
+
+		m.isFiltering = true
+		m.setTab(TabCompose)
+		if m.isFiltering {
+			t.Errorf("expected setTab to clear isFiltering")
+		}
+
+		m.isFiltering = true
+		if !m.setTabByIndex(1) || m.isFiltering {
+			t.Errorf("expected setTabByIndex to switch tab and clear isFiltering")
+		}
+	})
+}

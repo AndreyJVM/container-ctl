@@ -283,3 +283,43 @@ func TestRenderComposeView_WidthConstraints(t *testing.T) {
 		}
 	})
 }
+
+func TestRenderComposeView_WindowingAndClampedFilterTotals(t *testing.T) {
+	t.Parallel()
+
+	projs := []monitor.ComposeProject{
+		{Name: "stack-0", Status: "running", TotalServices: 1, RunningServices: 1},
+		{Name: "stack-1", Status: "running", TotalServices: 1, RunningServices: 1},
+		{Name: "stack-2", Status: "running", TotalServices: 1, RunningServices: 1},
+		{Name: "stack-3", Status: "running", TotalServices: 1, RunningServices: 1},
+		{Name: "stack-4", Status: "running", TotalServices: 1, RunningServices: 1},
+	}
+
+	view := RenderCompose(ComposeContext{
+		Projects:           projs,
+		TotalProjectsCount: 5,
+		CursorIdx:          3,
+		FormatStatus:       func(s, _ string) string { return s },
+		Width:              100,
+		MaxRows:            2,
+	})
+	for _, want := range []string{"[3-4 of 5]", "stack-2", "stack-3", "▲ 2 more above", "▼ 1 more below"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("expected %q in windowed compose view, got:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "stack-0") || strings.Contains(view, "stack-4") {
+		t.Errorf("did not expect off-window stacks in view, got:\n%s", view)
+	}
+
+	clamped := RenderCompose(ComposeContext{
+		Projects:           projs[:1],
+		TotalProjectsCount: 0,
+		FilterQuery:        "stack",
+		FormatStatus:       func(s, _ string) string { return s },
+		Width:              100,
+	})
+	if !strings.Contains(clamped, "(Found: 1 of 1, Esc: reset)") {
+		t.Errorf("expected clamped total count (1 of 1), got:\n%s", clamped)
+	}
+}

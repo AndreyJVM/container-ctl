@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/AndreyJVM/container-ctl/internal/tui/actions"
+	"github.com/AndreyJVM/container-ctl/internal/tui/modals"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -48,6 +49,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
+		if m.height > 0 {
+			switch m.activeModal {
+			case ModalLogs:
+				m.logsScroll = modals.ClampModalScroll(m.logsScroll, m.countFilteredLogs(), m.modalVisibleLines())
+			case ModalInspect:
+				m.inspectScroll = modals.ClampModalScroll(m.inspectScroll, m.countInspectLines(), m.modalVisibleLines())
+			}
+		}
 		if m.embeddedShell != nil {
 			width, height := embeddedShellSize(m.width, m.height)
 			if err := m.embeddedShell.Resize(width, height); err != nil {
@@ -140,12 +149,12 @@ func (m Model) handleLogsFetched(msg logsFetchedMsg) (tea.Model, tea.Cmd) {
 	m.logsTargetName = msg.targetName
 	m.logsTargetID = msg.targetID
 	m.logsLines = msg.lines
-	total := m.countFilteredLogs()
-	m.logsScroll = max(0, total-18)
 	if msg.refresh {
+		m.logsScroll = max(0, m.countFilteredLogs()-m.modalVisibleLines())
 		m.showToast("Logs refreshed")
 	} else {
 		m.openModal(ModalLogs)
+		m.logsScroll = max(0, m.countFilteredLogs()-m.modalVisibleLines())
 	}
 	return m, nil
 }

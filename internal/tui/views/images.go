@@ -91,20 +91,13 @@ func RenderImages(ctx ImagesContext) string {
 		s.WriteString("  " + theme.ActiveTabStyle.Render("[Filter: Unused Images Only — press 'u' or 'Esc' to show all]") + "\n\n")
 	}
 
-	if ctx.IsFiltering {
-		s.WriteString("  " + theme.YellowStyle.Render(fmt.Sprintf("[Search: %s█]", ctx.FilterQuery)) + "  " + theme.DimStyle.Render("(Enter: apply, Esc: cancel)") + "\n\n")
-	} else if ctx.FilterQuery != "" {
-		badge := theme.ActiveTabStyle.Render(fmt.Sprintf("Filter: %s", ctx.FilterQuery)) + "  " +
-			theme.DimStyle.Render(fmt.Sprintf("(Found: %d of %d, Esc: reset)", len(ctx.Images), ctx.TotalImagesCount))
-		s.WriteString("  " + badge + "\n\n")
-	}
+	s.WriteString(renderSearchBanner(ctx.IsFiltering, ctx.FilterQuery, len(ctx.Images), ctx.TotalImagesCount))
 
 	if len(ctx.Images) == 0 {
 		if ctx.OnlyUnused {
 			s.WriteString("  " + theme.GreenStyle.Render("No unused images detected. All images are currently in use!") + "\n")
 		} else if ctx.FilterQuery != "" {
-			s.WriteString("  " + theme.YellowStyle.Render(fmt.Sprintf("No images found matching %q.", ctx.FilterQuery)) + "\n")
-			s.WriteString("  " + theme.DimStyle.Render("Press Esc to clear search filter.") + "\n")
+			s.WriteString(renderNoFilterMatches("images", ctx.FilterQuery))
 		} else {
 			s.WriteString("  " + theme.DimStyle.Render("No Docker images found.") + "\n")
 		}

@@ -352,7 +352,7 @@ func (m Model) handleLogsModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case "up", "k", "down", "j", "pgup", "pgdown", "g", "home", "G", "end":
-		if nextScroll, handled := applyModalScrollKey(msg.String(), m.logsScroll, m.countFilteredLogs()); handled {
+		if nextScroll, handled := applyModalScrollKey(msg.String(), m.logsScroll, m.countFilteredLogs(), m.modalVisibleLines()); handled {
 			m.logsScroll = nextScroll
 			return m, nil
 		}
@@ -394,7 +394,7 @@ func (m Model) handleLogsModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if strings.HasPrefix(m.logsTargetName, "Compose: ") {
 			return m, fetchComposeLogsCmd(m.logsTargetID, m.dockerInfo.Containers, 150, true)
 		} else if strings.HasPrefix(m.logsTargetName, "Swarm: ") {
-			return m, fetchSwarmLogsCmd(m.logsTargetID, m.logsTargetName, 150, true)
+			return m, fetchSwarmLogsCmd(m.logsTargetID, strings.TrimPrefix(m.logsTargetName, "Swarm: "), 150, true)
 		} else {
 			return m, fetchContainerLogsCmd(m.logsTargetID, m.logsTargetName, 120, true)
 		}
@@ -402,7 +402,14 @@ func (m Model) handleLogsModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func applyModalScrollKey(key string, scroll, total int) (int, bool) {
+func applyModalScrollKey(key string, scroll, total, maxVisible int) (int, bool) {
+	if maxVisible <= 0 {
+		maxVisible = modals.DefaultMaxVisibleLogs
+	}
+	tailReserve := min(10, maxVisible)
+	maxDown := max(0, total-tailReserve)
+	maxBottom := max(0, total-maxVisible)
+
 	switch key {
 	case "up", "k":
 		if scroll > 0 {
@@ -410,18 +417,18 @@ func applyModalScrollKey(key string, scroll, total int) (int, bool) {
 		}
 		return scroll, true
 	case "down", "j":
-		if scroll < total-10 {
+		if scroll < maxDown {
 			return scroll + 1, true
 		}
 		return scroll, true
 	case "pgup":
 		return max(0, scroll-10), true
 	case "pgdown":
-		return min(max(0, total-10), scroll+10), true
+		return min(maxDown, scroll+10), true
 	case "g", "home":
 		return 0, true
 	case "G", "end":
-		return max(0, total-18), true
+		return maxBottom, true
 	default:
 		return scroll, false
 	}
@@ -465,7 +472,13 @@ func (m Model) sanitizedInspectPayload() (string, int, components.SanitizeResult
 	}
 	sanitizedLines, res := components.SanitizeLines(plainLines, components.DefaultAISafeOptions())
 
-	safeTarget := sanitizeExportTarget(m.inspectTarget.Name, m.inspectCopyID, m.inspectCustomTitle, "inspect")
+	targetName := m.inspectTarget.Name
+	if targetName == "" {
+		if _, after, ok := strings.Cut(m.inspectCustomTitle, ": "); ok {
+			targetName = strings.TrimSpace(after)
+		}
+	}
+	safeTarget := sanitizeExportTarget(targetName, m.inspectCopyID, m.inspectCustomTitle, "inspect")
 	return safeTarget, len(sanitizedLines), res
 }
 
@@ -476,18 +489,23 @@ func (m Model) handleInspectModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case "up", "k", "down", "j", "pgup", "pgdown", "g", "home", "G", "end":
-		if nextScroll, handled := applyModalScrollKey(msg.String(), m.inspectScroll, m.countInspectLines()); handled {
+		if nextScroll, handled := applyModalScrollKey(msg.String(), m.inspectScroll, m.countInspectLines(), m.modalVisibleLines()); handled {
 			m.inspectScroll = nextScroll
 			return m, nil
 		}
 
 	case "y", "Y":
 		targetToCopy := m.inspectCopyID
-		if targetToCopy == "" && m.inspectTarget.ID != "" {
+		if targetToCopy == "" {
 			targetToCopy = m.inspectTarget.ID
+		}
+		if targetToCopy == "" {
+			targetToCopy = m.inspectTarget.Name
 		}
 		if targetToCopy != "" {
 			m.copyToClipboard(targetToCopy)
+		} else {
+			m.showToast("No target ID available to copy")
 		}
 		return m, nil
 
