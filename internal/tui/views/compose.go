@@ -70,15 +70,20 @@ func RenderCompose(ctx ComposeContext) string {
 			s.WriteString(fmt.Sprintf("%s%s\n", prefix, headerText))
 		}
 		for _, svc := range p.Services {
-			st := theme.DimStyle.Render("○ " + svc.State)
+			namePlain := padRightVisual(components.Truncate(svc.Name, 16), 16)
+			stateText := "○ " + svc.State
+			stateStyle := theme.DimStyle
 			if svc.State == "running" {
-				st = theme.GreenStyle.Render("● running")
+				stateText = "● running"
+				stateStyle = theme.GreenStyle
 			}
+			statePadded := padRightVisual(components.Truncate(stateText, 20), 20)
+			imgPadded := padRightVisual(components.Truncate(svc.Image, 20), 22)
 			portsLen := max(10, contentWidth-66)
 			cleanPorts := CleanTablePorts(svc.Ports)
 			portsTrunc := components.Truncate(cleanPorts, portsLen)
-			s.WriteString(fmt.Sprintf("│   • %-16s %-20s %-22s %s\n",
-				theme.BoldStyle.Render(svc.Name), st, components.Truncate(svc.Image, 20), portsTrunc,
+			s.WriteString(fmt.Sprintf("│   • %s %s %s %s\n",
+				theme.BoldStyle.Render(namePlain), stateStyle.Render(statePadded), imgPadded, portsTrunc,
 			))
 		}
 		s.WriteString("└" + strings.Repeat("─", contentWidth) + "\n\n")

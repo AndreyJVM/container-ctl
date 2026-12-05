@@ -15,6 +15,7 @@ type SwarmContext struct {
 	CursorIdx    int
 	FormatStatus func(isActive bool) string
 	Width        int
+	MaxRows      int
 }
 
 // RenderSwarm renders the Swarm Cluster tab.
@@ -41,61 +42,96 @@ func RenderSwarm(ctx SwarmContext) string {
 
 	if len(ctx.Swarm.Nodes) > 0 {
 		s.WriteString(theme.BoldStyle.Render("  CLUSTER NODES:") + "\n")
-		s.WriteString(fmt.Sprintf("  %-14s %-20s %-12s %-10s %-14s %-8s %-10s\n",
-			theme.DimStyle.Render("NODE ID"), theme.DimStyle.Render("HOSTNAME"), theme.DimStyle.Render("ROLE"),
-			theme.DimStyle.Render("STATE"), theme.DimStyle.Render("AVAILABILITY"), theme.DimStyle.Render("TASKS"), theme.DimStyle.Render("LEADER"),
-		))
+		nodeHeader := fmt.Sprintf("  %-14s %-20s %-12s %-10s %-14s %-8s %-10s",
+			"NODE ID", "HOSTNAME", "ROLE", "STATE", "AVAILABILITY", "TASKS", "LEADER",
+		)
+		s.WriteString(theme.DimStyle.Render(nodeHeader) + "\n")
 		s.WriteString("  " + theme.DimStyle.Render(strings.Repeat("─", contentWidth)) + "\n")
 		for _, n := range ctx.Swarm.Nodes {
-			leaderMark := ""
-			if n.IsLeader {
-				leaderMark = theme.YellowStyle.Render("[Leader]")
-			}
 			avail := n.Availability
 			if avail == "" {
 				avail = "active"
 			}
-			s.WriteString(fmt.Sprintf("  %-14s %-20s %-12s %-10s %-14s %-8d %-10s\n",
-				n.ID, theme.BoldStyle.Render(components.Truncate(n.Hostname, 18)), n.Role, n.State, avail, n.ActiveTasks, leaderMark,
+			nodeID := padRightVisual(components.Truncate(n.ID, 14), 14)
+			hostCol := padRightVisual(components.Truncate(n.Hostname, 18), 20)
+			roleCol := padRightVisual(components.Truncate(n.Role, 12), 12)
+			stateCol := padRightVisual(components.Truncate(n.State, 10), 10)
+			availCol := padRightVisual(components.Truncate(avail, 14), 14)
+			tasksCol := padRightVisual(fmt.Sprintf("%d", n.ActiveTasks), 8)
+			leaderCol := padRightVisual("", 10)
+			if n.IsLeader {
+				leaderCol = theme.YellowStyle.Render(padRightVisual("[Leader]", 10))
+			}
+			s.WriteString(fmt.Sprintf("  %s %s %s %s %s %s %s\n",
+				nodeID, theme.BoldStyle.Render(hostCol), roleCol, stateCol, availCol, tasksCol, leaderCol,
 			))
 		}
 		s.WriteString("\n")
 	}
 
 	if len(ctx.Swarm.Services) > 0 {
-		s.WriteString(theme.BoldStyle.Render("  SWARM SERVICES:") + "\n")
-		s.WriteString(fmt.Sprintf("  %-14s %-20s %-20s %-10s %-12s %s\n",
-			theme.DimStyle.Render("SERVICE ID"), theme.DimStyle.Render("NAME"), theme.DimStyle.Render("IMAGE"),
-			theme.DimStyle.Render("MODE"), theme.DimStyle.Render("REPLICAS"), theme.DimStyle.Render("PORTS"),
-		))
+		start, end := 0, len(ctx.Swarm.Services)
+		svcTitle := theme.BoldStyle.Render("  SWARM SERVICES:")
+		if ctx.MaxRows > 0 && len(ctx.Swarm.Services) > ctx.MaxRows {
+			start, end = components.CalculateTableWindow(len(ctx.Swarm.Services), ctx.CursorIdx, ctx.MaxRows)
+			if badge := components.FormatWindowBadge(start, end, len(ctx.Swarm.Services)); badge != "" {
+				svcTitle += "   " + theme.CyanStyle.Render(badge)
+			}
+		}
+		s.WriteString(svcTitle + "\n")
+
+		svcHeader := fmt.Sprintf("  %-14s %-20s %-20s %-10s %-12s %s",
+			"SERVICE ID", "NAME", "IMAGE", "MODE", "REPLICAS", "PORTS",
+		)
+		s.WriteString(theme.DimStyle.Render(svcHeader) + "\n")
 		s.WriteString("  " + theme.DimStyle.Render(strings.Repeat("─", contentWidth)) + "\n")
-		for i, svc := range ctx.Swarm.Services {
+		for i := start; i < end; i++ {
+			svc := ctx.Swarm.Services[i]
 			prefix := "  "
 			if i == ctx.CursorIdx {
 				prefix = theme.GreenStyle.Render("► ")
 			}
 
-			repStr := svc.Replicas
+			idCol := padRightVisual(components.Truncate(svc.ID, 14), 14)
+			nameCol := padRightVisual(components.Truncate(svc.Name, 18), 20)
+			imageCol := padRightVisual(components.Truncate(svc.Image, 18), 20)
+			modeCol := padRightVisual(components.Truncate(svc.Mode, 10), 10)
+			repCol := padRightVisual(components.Truncate(svc.Replicas, 12), 12)
+
+			if i == ctx.CursorIdx {
+				plainRow := fmt.Sprintf("%s %s %s %s %s %s",
+					idCol, nameCol, imageCol, modeCol, repCol, svc.Ports,
+				)
+				s.WriteString(fmt.Sprintf("%s%s\n", prefix, theme.SelectedRowStyle.Render(plainRow)))
+				continue
+			}
+
+			repStyled := repCol
 			if svc.Mode == "replicated" && svc.TargetReplicas > 0 {
 				if svc.RunningReplicas == 0 {
-					repStr = theme.RedStyle.Render(svc.Replicas)
+					repStyled = theme.RedStyle.Render(repCol)
 				} else if svc.RunningReplicas < svc.TargetReplicas {
-					repStr = theme.YellowStyle.Render(svc.Replicas)
+					repStyled = theme.YellowStyle.Render(repCol)
 				} else {
-					repStr = theme.GreenStyle.Render(svc.Replicas)
+					repStyled = theme.GreenStyle.Render(repCol)
 				}
 			}
 
-			row := fmt.Sprintf("%-14s %-20s %-20s %-10s %-12s %s",
-				svc.ID, theme.BoldStyle.Render(components.Truncate(svc.Name, 18)), components.Truncate(svc.Image, 18),
-				svc.Mode, repStr, svc.Ports,
+			row := fmt.Sprintf("%s %s %s %s %s %s",
+				idCol, theme.BoldStyle.Render(nameCol), imageCol, modeCol, repStyled, svc.Ports,
 			)
+			s.WriteString(fmt.Sprintf("%s%s\n", prefix, row))
+		}
 
-			if i == ctx.CursorIdx {
-				s.WriteString(fmt.Sprintf("%s%s\n", prefix, theme.SelectedRowStyle.Render(row)))
-			} else {
-				s.WriteString(fmt.Sprintf("%s%s\n", prefix, row))
+		if start > 0 || end < len(ctx.Swarm.Services) {
+			var hints []string
+			if start > 0 {
+				hints = append(hints, fmt.Sprintf("▲ %d more above", start))
 			}
+			if end < len(ctx.Swarm.Services) {
+				hints = append(hints, fmt.Sprintf("▼ %d more below", len(ctx.Swarm.Services)-end))
+			}
+			s.WriteString("  " + theme.DimStyle.Render(strings.Join(hints, "  │  ")) + "\n")
 		}
 	}
 

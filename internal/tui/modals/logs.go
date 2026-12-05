@@ -98,8 +98,14 @@ func RenderLogsWithSize(lines []string, scroll int, targetName, targetID string,
 	if len(displayLines) == 0 {
 		if filterQuery != "" {
 			s.WriteString(fmt.Sprintf("  %s %q\n", theme.DimStyle.Render("No log lines match filter:"), filterQuery))
+			if !isInputActive {
+				s.WriteString("\n  " + theme.DimStyle.Render("[/] Search  •  [Esc] Clear  •  [r] Refresh  •  [q] Close") + "\n")
+			}
 		} else {
 			s.WriteString("  " + theme.DimStyle.Render("No logs output available for this container.") + "\n")
+			if !isInputActive {
+				s.WriteString("\n  " + theme.DimStyle.Render("[r] Refresh  •  [q] Close") + "\n")
+			}
 		}
 		return theme.BoxStyle.Render(s.String())
 	}

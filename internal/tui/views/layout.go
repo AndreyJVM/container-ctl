@@ -63,18 +63,20 @@ func RenderTabs(tabs []string, activeTab int, width int) string {
 
 // FooterContext contains parameters needed to render context-aware bottom hotkey hints.
 type FooterContext struct {
-	ActiveTab     int
-	ActiveModal   string
-	PruneConfirm  int
-	IsFiltering   bool
-	LogsFiltering bool
-	FilterQuery   string
-	Width         int
-	ShellActive   bool
-	ShellFocused  bool
-	SwarmVisible  bool
-	LxcVisible    bool
-	SelectedCount int
+	ActiveTab       int
+	ActiveModal     string
+	PruneConfirm    int
+	IsFiltering     bool
+	LogsFiltering   bool
+	FilterQuery     string
+	Width           int
+	ShellActive     bool
+	ShellFocused    bool
+	ShowHelp        bool
+	ExecCustomInput bool
+	SwarmVisible    bool
+	LxcVisible      bool
+	SelectedCount   int
 }
 
 type confirmFooterSpec struct {
@@ -126,7 +128,13 @@ func RenderFooter(ctx FooterContext) string {
 
 	switch {
 	case ctx.ActiveModal != "":
-		content = renderModalFooter(ctx.ActiveModal, ctx.PruneConfirm, ctx.LogsFiltering)
+		content = renderModalFooter(ctx.ActiveModal, ctx.PruneConfirm, ctx.LogsFiltering, ctx.ExecCustomInput)
+	case ctx.ShowHelp:
+		content = footerJoin(
+			footerHint("↑ / ↓ / PgUp / PgDn", "Scroll"),
+			footerHint("g/G", "Top/End"),
+			footerHint("? / Esc / Q", "Close"),
+		)
 	case ctx.ShellActive:
 		content = renderShellFooter(ctx.ShellFocused)
 	case ctx.ActiveTab == 1:
@@ -169,7 +177,7 @@ func RenderFooter(ctx FooterContext) string {
 		theme.FooterStyle.Render(content)
 }
 
-func renderModalFooter(activeModal string, pruneConfirm int, logsFiltering bool) string {
+func renderModalFooter(activeModal string, pruneConfirm int, logsFiltering, execCustomInput bool) string {
 	if spec, ok := confirmModalFooters[activeModal]; ok {
 		confirmBtn := footerHint("Y", "Confirm ("+spec.action+")")
 		if spec.danger {
@@ -180,6 +188,9 @@ func renderModalFooter(activeModal string, pruneConfirm int, logsFiltering bool)
 
 	switch activeModal {
 	case "exec":
+		if execCustomInput {
+			return footerJoin(footerHint("Enter", "Execute"), footerHint("Esc", "Back"))
+		}
 		return footerJoin(footerHint("1-7 / Enter", "Select Action"), footerHint("Esc / Q", "Cancel"))
 	case "swarm_scale":
 		return footerJoin(

@@ -195,6 +195,7 @@ type CommonState struct {
 	activeTab           TabID
 	refreshInterval     time.Duration
 	showHelp            bool
+	helpScroll          int
 	width               int
 	height              int
 	actionMessage       string
@@ -454,6 +455,7 @@ func (m *Model) applyActionsData(d actions.DataFetchedMsg) {
 			if len(visible) > 0 {
 				if tabID, ok := TabIDFromModuleID(visible[0].ID); ok {
 					m.activeTab = tabID
+					m.isFiltering = false
 				}
 			}
 			switch currID {
@@ -466,9 +468,11 @@ func (m *Model) applyActionsData(d actions.DataFetchedMsg) {
 	} else {
 		if !m.IsSwarmVisible() && m.activeTab == TabSwarm {
 			m.activeTab = TabDocker
+			m.isFiltering = false
 			m.showToast("Host is not part of an active Swarm cluster.")
 		} else if !m.IsLxcVisible() && m.activeTab == TabLxc {
 			m.activeTab = TabDocker
+			m.isFiltering = false
 			m.showToast("Linux LXC runtime is not available on this host.")
 		}
 	}

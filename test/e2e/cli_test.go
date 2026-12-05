@@ -382,6 +382,11 @@ func TestE2E_InteractivePTY_FullSession(t *testing.T) {
 		t.Errorf("expected TUI to render help modal upon '?' keypress")
 	}
 
+	s.WriteString("G")
+	if !s.WaitForOutput("Toggle this help window", 6*time.Second) {
+		t.Errorf("expected Help modal to scroll to GENERAL ACTIONS upon 'G' keypress")
+	}
+
 	s.WriteString("?")
 	time.Sleep(200 * time.Millisecond)
 

@@ -2096,3 +2096,149 @@ func TestLxcTabHotkeysAndView(t *testing.T) {
 		t.Errorf("expected filtered LXC list [db-lxc], got %+v", m.FilteredLxc())
 	}
 }
+
+func TestSwarmScaleModalResetsTypedFlag(t *testing.T) {
+	t.Parallel()
+
+	m := newFastTestModel()
+	m.activeTab = TabSwarm
+	m.showSwarm = true
+	m.swarm = monitor.SwarmSummary{
+		IsActive: true,
+		Services: []monitor.SwarmService{
+			{ID: "svc1", Name: "api", Mode: "replicated", TargetReplicas: 3},
+		},
+	}
+	m.swarmScaleTyped = true // stale flag from previous interaction
+
+	res, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m = res.(Model)
+	if m.activeModal != ModalSwarmScale {
+		t.Fatalf("expected ModalSwarmScale open, got %s", m.activeModal)
+	}
+	if m.swarmScaleTyped {
+		t.Errorf("expected swarmScaleTyped reset to false when opening ModalSwarmScale")
+	}
+
+	// First typed digit should replace initial 3 rather than append to 35
+	res, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'5'}})
+	m = res.(Model)
+	if m.swarmScaleDesired != 5 {
+		t.Errorf("expected first digit '5' to replace desired=3 with 5, got %d", m.swarmScaleDesired)
+	}
+}
+
+func TestTabs_NegativeCursorSafetyWithPopulatedLists(t *testing.T) {
+	m := newFastTestModel()
+	m.showSwarm = true
+	m.showLxc = true
+	m.dockerInfo = monitor.DockerSummary{
+		Status: "running",
+		Containers: []monitor.ContainerItem{
+			testutil.AContainer(testutil.WithID("c1"), testutil.WithName("api"), testutil.WithPorts("8080->80/tcp")),
+		},
+	}
+	m.images = []monitor.DockerImage{{ID: "img1", Repository: "alpine", Tag: "latest"}}
+	m.compose = []monitor.ComposeProject{{Name: "stack-1", Status: "running"}}
+	m.networks = []monitor.DockerNetwork{{ID: "net1", Name: "appnet", Driver: "bridge"}}
+	m.volumes = []monitor.DockerVolume{{Name: "appvol", Driver: "local"}}
+	m.swarm = monitor.SwarmSummary{
+		IsActive: true,
+		Services: []monitor.SwarmService{{ID: "svc1", Name: "web", Mode: "replicated", TargetReplicas: 2}},
+	}
+	m.lxc = monitor.LxcSummary{
+		Available:  true,
+		Backend:    monitor.LxcBackendIncus,
+		Containers: []monitor.LxcContainer{{Name: "lxc1", State: "running"}},
+	}
+
+	m.SetCursorForTesting(-1)
+
+	cases := []struct {
+		tab  TabID
+		keys []tea.KeyMsg
+	}{
+		{
+			tab: TabDocker,
+			keys: []tea.KeyMsg{
+				{Type: tea.KeyEnter},
+				{Type: tea.KeyRunes, Runes: []rune{'l'}},
+				{Type: tea.KeyRunes, Runes: []rune{'e'}},
+				{Type: tea.KeyRunes, Runes: []rune{'s'}},
+				{Type: tea.KeyRunes, Runes: []rune{'p'}},
+				{Type: tea.KeyRunes, Runes: []rune{'K'}},
+				{Type: tea.KeyRunes, Runes: []rune{'x'}},
+				{Type: tea.KeyRunes, Runes: []rune{'y'}},
+				{Type: tea.KeyRunes, Runes: []rune{'w'}},
+			},
+		},
+		{
+			tab: TabImages,
+			keys: []tea.KeyMsg{
+				{Type: tea.KeyRunes, Runes: []rune{'x'}},
+				{Type: tea.KeyRunes, Runes: []rune{'y'}},
+			},
+		},
+		{
+			tab: TabCompose,
+			keys: []tea.KeyMsg{
+				{Type: tea.KeyRunes, Runes: []rune{'u'}},
+				{Type: tea.KeyRunes, Runes: []rune{'s'}},
+				{Type: tea.KeyRunes, Runes: []rune{'p'}},
+				{Type: tea.KeyRunes, Runes: []rune{'d'}},
+				{Type: tea.KeyRunes, Runes: []rune{'l'}},
+				{Type: tea.KeyRunes, Runes: []rune{'y'}},
+			},
+		},
+		{
+			tab: TabNetworks,
+			keys: []tea.KeyMsg{
+				{Type: tea.KeyEnter},
+				{Type: tea.KeyRunes, Runes: []rune{'x'}},
+				{Type: tea.KeyRunes, Runes: []rune{'y'}},
+			},
+		},
+		{
+			tab: TabVolumes,
+			keys: []tea.KeyMsg{
+				{Type: tea.KeyEnter},
+				{Type: tea.KeyRunes, Runes: []rune{'x'}},
+				{Type: tea.KeyRunes, Runes: []rune{'y'}},
+			},
+		},
+		{
+			tab: TabSwarm,
+			keys: []tea.KeyMsg{
+				{Type: tea.KeyRunes, Runes: []rune{'s'}},
+				{Type: tea.KeyRunes, Runes: []rune{'+'}},
+				{Type: tea.KeyRunes, Runes: []rune{'-'}},
+				{Type: tea.KeyRunes, Runes: []rune{'l'}},
+				{Type: tea.KeyRunes, Runes: []rune{'y'}},
+			},
+		},
+		{
+			tab: TabLxc,
+			keys: []tea.KeyMsg{
+				{Type: tea.KeyEnter},
+				{Type: tea.KeyRunes, Runes: []rune{'s'}},
+				{Type: tea.KeyRunes, Runes: []rune{'p'}},
+				{Type: tea.KeyRunes, Runes: []rune{'y'}},
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		for _, k := range tc.keys {
+			cur := m
+			cur.activeTab = tc.tab
+			res, cmd := cur.Update(k)
+			updated := res.(Model)
+			if cmd != nil {
+				t.Errorf("tab %d key %q with cursor=-1 expected nil cmd, got non-nil", tc.tab, k.String())
+			}
+			if updated.activeModal != ModalNone {
+				t.Errorf("tab %d key %q with cursor=-1 opened unexpected modal %s", tc.tab, k.String(), updated.activeModal)
+			}
+		}
+	}
+}

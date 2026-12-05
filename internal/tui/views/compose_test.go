@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/AndreyJVM/container-ctl/internal/monitor"
+	"github.com/AndreyJVM/container-ctl/internal/tui/components"
 )
 
 func TestRenderComposeView_EmptyStates(t *testing.T) {
@@ -321,5 +322,52 @@ func TestRenderComposeView_WindowingAndClampedFilterTotals(t *testing.T) {
 	})
 	if !strings.Contains(clamped, "(Found: 1 of 1, Esc: reset)") {
 		t.Errorf("expected clamped total count (1 of 1), got:\n%s", clamped)
+	}
+}
+
+func TestRenderComposeView_ServiceColumnAlignment(t *testing.T) {
+	t.Parallel()
+
+	projs := []monitor.ComposeProject{
+		{
+			Name:            "aligned-stack",
+			Status:          "running",
+			TotalServices:   2,
+			RunningServices: 1,
+			Services: []monitor.ComposeService{
+				{Name: "api", State: "running", Image: "nginx:1.25", Ports: "80->80/tcp"},
+				{Name: "longer-worker-svc", State: "restarting-long-state", Image: "golang:1.22", Ports: "8080->8080/tcp"},
+			},
+		},
+	}
+
+	view := RenderCompose(ComposeContext{
+		Projects:     projs,
+		CursorIdx:    0,
+		FormatStatus: func(s, _ string) string { return s },
+		Width:        120,
+	})
+
+	var apiLine, workerLine string
+	for _, line := range strings.Split(components.StripANSI(view), "\n") {
+		if strings.Contains(line, "• api") {
+			apiLine = line
+		}
+		if strings.Contains(line, "• longer-worker") {
+			workerLine = line
+		}
+	}
+
+	if apiLine == "" || workerLine == "" {
+		t.Fatalf("expected both service lines in view, got:\n%s", view)
+	}
+	if strings.Index(apiLine, "● running") != strings.Index(workerLine, "○ restarting") {
+		t.Errorf("expected aligned state column across services:\napi:    %q\nworker: %q", apiLine, workerLine)
+	}
+	if strings.Index(apiLine, "nginx:1.25") != strings.Index(workerLine, "golang:1.22") {
+		t.Errorf("expected aligned image column across services:\napi:    %q\nworker: %q", apiLine, workerLine)
+	}
+	if strings.Index(apiLine, "80->80/tcp") != strings.Index(workerLine, "8080->8080/tcp") {
+		t.Errorf("expected aligned ports column across services:\napi:    %q\nworker: %q", apiLine, workerLine)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/AndreyJVM/container-ctl/internal/monitor"
+	"github.com/AndreyJVM/container-ctl/internal/tui/components"
 	"github.com/AndreyJVM/container-ctl/internal/tui/modals"
 	"github.com/AndreyJVM/container-ctl/internal/tui/theme"
 	"github.com/AndreyJVM/container-ctl/internal/tui/views"
@@ -37,7 +38,11 @@ func (m Model) View() string {
 
 	// Action message toast
 	if m.actionMessage != "" && time.Now().Before(m.actionMessageExpiry) {
-		b.WriteString(theme.YellowStyle.Render("[!] "+m.actionMessage) + "\n\n")
+		toast := "[!] " + m.actionMessage
+		if m.width > 0 {
+			toast = components.Truncate(toast, max(16, m.width-2))
+		}
+		b.WriteString(theme.YellowStyle.Render(toast) + "\n\n")
 	}
 
 	// 3. Tab contents or active modal
@@ -65,7 +70,7 @@ func (m Model) View() string {
 		content = m.renderSwarmScaleModal()
 	default:
 		if m.showHelp {
-			content = "\n" + m.renderHelpBox() + "\n"
+			content = m.renderHelpBox()
 		} else {
 			switch m.activeTab {
 			case TabDocker:
@@ -104,18 +109,20 @@ func (m Model) View() string {
 	}
 
 	footer := views.RenderFooter(views.FooterContext{
-		ActiveTab:     int(m.activeTab),
-		ActiveModal:   string(m.activeModal),
-		PruneConfirm:  m.pruneConfirm,
-		IsFiltering:   m.isFiltering,
-		LogsFiltering: m.logsFiltering,
-		FilterQuery:   m.filterQuery,
-		Width:         m.width,
-		ShellActive:   m.embeddedShell != nil,
-		ShellFocused:  m.shellFocused,
-		SwarmVisible:  m.IsSwarmVisible(),
-		LxcVisible:    m.IsLxcVisible(),
-		SelectedCount: selectedCount,
+		ActiveTab:       int(m.activeTab),
+		ActiveModal:     string(m.activeModal),
+		PruneConfirm:    m.pruneConfirm,
+		IsFiltering:     m.isFiltering,
+		LogsFiltering:   m.logsFiltering,
+		FilterQuery:     m.filterQuery,
+		Width:           m.width,
+		ShellActive:     m.embeddedShell != nil,
+		ShellFocused:    m.shellFocused,
+		ShowHelp:        m.showHelp,
+		ExecCustomInput: m.execIsCustomInput,
+		SwarmVisible:    m.IsSwarmVisible(),
+		LxcVisible:      m.IsLxcVisible(),
+		SelectedCount:   selectedCount,
 	})
 
 	contentOutput := b.String()
@@ -167,7 +174,10 @@ func (m Model) calculateTableMaxRows(detailsHeight int) int {
 	if m.actionMessage != "" && time.Now().Before(m.actionMessageExpiry) {
 		overhead += 2
 	}
-	if m.isFiltering || m.filterQuery != "" || m.containerSortMode > 0 {
+	if m.isFiltering || m.filterQuery != "" || (m.activeTab == TabDocker && m.containerSortMode > 0) {
+		overhead += 2
+	}
+	if m.activeTab == TabImages && m.onlyUnusedImages {
 		overhead += 2
 	}
 	if !m.hideDetails {
@@ -275,11 +285,20 @@ func (m Model) renderVolumesTab() string {
 }
 
 func (m Model) renderSwarmTab() string {
+	maxRows := 0
+	if m.height > 0 {
+		nodesOverhead := 2
+		if len(m.swarm.Nodes) > 0 {
+			nodesOverhead = len(m.swarm.Nodes) + 6
+		}
+		maxRows = m.calculateTableMaxRows(nodesOverhead)
+	}
 	return views.RenderSwarm(views.SwarmContext{
 		Swarm:        m.swarm,
 		CursorIdx:    m.swarmCursorIdx,
 		FormatStatus: m.formatSwarmStatus,
 		Width:        m.width,
+		MaxRows:      maxRows,
 	})
 }
 
@@ -438,7 +457,7 @@ func (m Model) renderSwarmScaleModal() string {
 }
 
 func (m Model) renderHelpBox() string {
-	return modals.RenderHelp(m.refreshInterval, m.IsSwarmVisible(), m.IsLxcVisible())
+	return modals.RenderHelpWithSize(m.refreshInterval, m.helpScroll, m.width, m.height, m.IsSwarmVisible(), m.IsLxcVisible())
 }
 
 // -----------------------------------------------------------------------------

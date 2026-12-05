@@ -21,7 +21,7 @@ func (m *Model) toggleContainerSelection() {
 		m.selectedContainers = make(map[string]struct{})
 	}
 	containers := m.getFilteredContainers()
-	if len(containers) == 0 || m.cursorIdx >= len(containers) {
+	if m.cursorIdx < 0 || m.cursorIdx >= len(containers) {
 		return
 	}
 	c := containers[m.cursorIdx]
@@ -155,7 +155,7 @@ func (m *Model) toggleImageSelection() {
 		m.selectedImages = make(map[string]struct{})
 	}
 	images := m.getFilteredImages()
-	if len(images) == 0 || m.imageCursorIdx >= len(images) {
+	if m.imageCursorIdx < 0 || m.imageCursorIdx >= len(images) {
 		return
 	}
 	img := images[m.imageCursorIdx]
@@ -244,7 +244,7 @@ func (m *Model) toggleNetworkSelection() {
 		m.selectedNetworks = make(map[string]struct{})
 	}
 	networks := m.getFilteredNetworks()
-	if len(networks) == 0 || m.networkCursorIdx >= len(networks) {
+	if m.networkCursorIdx < 0 || m.networkCursorIdx >= len(networks) {
 		return
 	}
 	net := networks[m.networkCursorIdx]
@@ -331,7 +331,7 @@ func (m *Model) toggleVolumeSelection() {
 		m.selectedVolumes = make(map[string]struct{})
 	}
 	volumes := m.getFilteredVolumes()
-	if len(volumes) == 0 || m.volumeCursorIdx >= len(volumes) {
+	if m.volumeCursorIdx < 0 || m.volumeCursorIdx >= len(volumes) {
 		return
 	}
 	vol := volumes[m.volumeCursorIdx]

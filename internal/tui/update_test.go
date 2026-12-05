@@ -714,3 +714,43 @@ func TestUpdate_ConcurrentFetchAndSanitizeRace(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestUpdate_TabFallbackClearsFiltering(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name      string
+		startTab  TabID
+		forceFlag func(*Model)
+	}{
+		{
+			name:     "swarm becomes unavailable",
+			startTab: TabSwarm,
+		},
+		{
+			name:     "lxc becomes unavailable",
+			startTab: TabLxc,
+		},
+	} {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := newFastTestModel()
+			m.activeTab = tc.startTab
+			m.isFiltering = true
+			m.filterQuery = "web"
+
+			m.applyActionsData(actions.DataFetchedMsg{
+				Swarm: monitor.SwarmSummary{IsActive: false},
+				Lxc:   monitor.LxcSummary{Available: false},
+			})
+
+			if m.activeTab != TabDocker {
+				t.Errorf("expected activeTab fallback to TabDocker, got %d", m.activeTab)
+			}
+			if m.isFiltering {
+				t.Errorf("expected m.isFiltering reset to false on tab fallback")
+			}
+		})
+	}
+}

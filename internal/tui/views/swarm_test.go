@@ -6,6 +6,8 @@ import (
 
 	"github.com/AndreyJVM/container-ctl/internal/monitor"
 	"github.com/AndreyJVM/container-ctl/internal/testutil"
+	"github.com/AndreyJVM/container-ctl/internal/tui/components"
+	"github.com/charmbracelet/lipgloss"
 )
 
 func TestRenderSwarm_InactiveCluster(t *testing.T) {
@@ -296,6 +298,93 @@ func TestRenderSwarm_WidthClamping(t *testing.T) {
 		expectedDivider := strings.Repeat("─", 136)
 		if !strings.Contains(viewWide, expectedDivider) {
 			t.Errorf("expected divider scaled to 136 chars, got: %s", viewWide)
+		}
+	})
+}
+
+func TestRenderSwarm_AlignmentAndWindowing(t *testing.T) {
+	t.Parallel()
+
+	nodes := []monitor.SwarmNode{
+		{ID: "n1", Hostname: "mgr-1", Role: "manager", State: "ready", Availability: "active", ActiveTasks: 2, IsLeader: true},
+		{ID: "n2", Hostname: "wrk-αβ", Role: "worker", State: "ready", Availability: "drain", ActiveTasks: 0},
+	}
+	services := []monitor.SwarmService{
+		{ID: "svc-0", Name: "web-0", Image: "nginx:1", Mode: "replicated", Replicas: "1/1", RunningReplicas: 1, TargetReplicas: 1, Ports: "80->80"},
+		{ID: "svc-1", Name: "api-1", Image: "go:1.22", Mode: "replicated", Replicas: "2/2", RunningReplicas: 2, TargetReplicas: 2, Ports: "8080->8080"},
+		{ID: "svc-2", Name: "cache-2", Image: "redis:7", Mode: "replicated", Replicas: "0/1", RunningReplicas: 0, TargetReplicas: 1, Ports: "6379->6379"},
+		{ID: "svc-3", Name: "worker-3", Image: "alpine", Mode: "replicated", Replicas: "1/2", RunningReplicas: 1, TargetReplicas: 2, Ports: "9000->9000"},
+		{ID: "svc-4", Name: "cron-4", Image: "busybox", Mode: "global", Replicas: "1/1", RunningReplicas: 1, TargetReplicas: 0},
+	}
+
+	t.Run("node and service columns align visually on selected and unselected rows", func(t *testing.T) {
+		t.Parallel()
+		view := RenderSwarm(SwarmContext{
+			Swarm: monitor.SwarmSummary{
+				IsActive:      true,
+				NodesCount:    2,
+				ManagersCount: 1,
+				Nodes:         nodes,
+				Services:      services[:2],
+			},
+			CursorIdx:    0,
+			FormatStatus: func(_ bool) string { return "Active" },
+			Width:        120,
+		})
+
+		var nodeHeader, nodeWorker, svcHeader, svcSel, svcUnsel string
+		for _, line := range strings.Split(components.StripANSI(view), "\n") {
+			switch {
+			case strings.Contains(line, "NODE ID"):
+				nodeHeader = line
+			case strings.Contains(line, "wrk-αβ"):
+				nodeWorker = line
+			case strings.Contains(line, "SERVICE ID"):
+				svcHeader = line
+			case strings.Contains(line, "svc-0"):
+				svcSel = line
+			case strings.Contains(line, "svc-1"):
+				svcUnsel = line
+			}
+		}
+
+		visualColOffset := func(line, needle string) int {
+			idx := strings.Index(line, needle)
+			if idx < 0 {
+				return -1
+			}
+			return lipgloss.Width(line[:idx])
+		}
+
+		if visualColOffset(nodeWorker, "worker") != visualColOffset(nodeHeader, "ROLE") {
+			t.Errorf("expected worker ROLE column aligned with header:\nhdr: %q\nrow: %q", nodeHeader, nodeWorker)
+		}
+		if visualColOffset(svcSel, "web-0") != visualColOffset(svcHeader, "NAME") ||
+			visualColOffset(svcUnsel, "api-1") != visualColOffset(svcHeader, "NAME") {
+			t.Errorf("expected service NAME column aligned with header:\nhdr:   %q\nsel:   %q\nunsel: %q", svcHeader, svcSel, svcUnsel)
+		}
+		if visualColOffset(svcSel, "80->80") != visualColOffset(svcHeader, "PORTS") ||
+			visualColOffset(svcUnsel, "8080->8080") != visualColOffset(svcHeader, "PORTS") {
+			t.Errorf("expected service PORTS column aligned with header:\nhdr:   %q\nsel:   %q\nunsel: %q", svcHeader, svcSel, svcUnsel)
+		}
+	})
+
+	t.Run("MaxRows windows swarm services with badge and hints", func(t *testing.T) {
+		t.Parallel()
+		view := RenderSwarm(SwarmContext{
+			Swarm: monitor.SwarmSummary{
+				IsActive: true,
+				Services: services,
+			},
+			CursorIdx:    3,
+			FormatStatus: func(_ bool) string { return "Active" },
+			Width:        120,
+			MaxRows:      2,
+		})
+
+		testutil.AssertContainsAll(t, view, "[3-4 of 5]", "svc-2", "svc-3", "▲ 2 more above", "▼ 1 more below")
+		if strings.Contains(view, "svc-0") || strings.Contains(view, "svc-4") {
+			t.Errorf("did not expect off-window services in windowed swarm view:\n%s", view)
 		}
 	})
 }

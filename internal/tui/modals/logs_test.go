@@ -220,4 +220,20 @@ func TestRenderLogsWithSize(t *testing.T) {
 	if !strings.Contains(filteredView, "[Esc] Clear") || !strings.Contains(filteredView, "[Lines 1-1 of 1 matches (30 total)]") {
 		t.Errorf("expected filtered footer hints with Esc Clear, got:\n%s", filteredView)
 	}
+
+	emptyView := RenderLogsWithSize(nil, 0, "api", "c1", 80, 24, LogMatcher{}, false)
+	if !strings.Contains(emptyView, "[r] Refresh") || !strings.Contains(emptyView, "[q] Close") {
+		t.Errorf("expected refresh and close hints on empty unfiltered logs, got:\n%s", emptyView)
+	}
+
+	zeroMatchView := RenderLogsWithSize(lines, 0, "api", "c1", 80, 24, NewLogMatcher("NO_MATCH"), false)
+	if !strings.Contains(zeroMatchView, "[/] Search") || !strings.Contains(zeroMatchView, "[Esc] Clear") ||
+		!strings.Contains(zeroMatchView, "[r] Refresh") || !strings.Contains(zeroMatchView, "[q] Close") {
+		t.Errorf("expected search/clear/refresh/close hints on filtered zero-match logs, got:\n%s", zeroMatchView)
+	}
+
+	activeZeroMatch := RenderLogsWithSize(lines, 0, "api", "c1", 80, 24, NewLogMatcher("NO_MATCH"), true)
+	if strings.Contains(activeZeroMatch, "[r] Refresh") {
+		t.Errorf("did not expect non-input hints while search input is active on zero matches, got:\n%s", activeZeroMatch)
+	}
 }

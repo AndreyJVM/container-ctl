@@ -168,6 +168,16 @@ func TestRenderFooter_Modals(t *testing.T) {
 			wantContains: []string{"[1-7 / Enter]", "Select Action", "[Esc / Q]", "Cancel"},
 		},
 		{
+			name:         "exec custom command input",
+			ctx:          FooterContext{ActiveModal: "exec", ExecCustomInput: true, Width: 80},
+			wantContains: []string{"[Enter]", "Execute", "[Esc]", "Back"},
+		},
+		{
+			name:         "help overlay scroll and close",
+			ctx:          FooterContext{ShowHelp: true, Width: 80},
+			wantContains: []string{"[↑ / ↓ / PgUp / PgDn]", "Scroll", "[g/G]", "Top/End", "[? / Esc / Q]", "Close"},
+		},
+		{
 			name:         "prune selection menu",
 			ctx:          FooterContext{ActiveModal: "prune", PruneConfirm: 0, Width: 80},
 			wantContains: []string{"[1-4]", "Select Action", "[Esc / Q]", "Close"},

@@ -709,8 +709,10 @@ func TestPruneModalAndWorkflow(t *testing.T) {
 		t.Errorf("expected [C] Prune in Compose footer, got: %s", composeView)
 	}
 
-	// 9. Check help box hint
+	// 9. Check help box hint (scroll down on 30-row terminal to reach GENERAL ACTIONS)
 	m.showHelp = true
+	res, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("G")})
+	m = res.(Model)
 	helpView := m.View()
 	if !strings.Contains(helpView, "[C]") || !strings.Contains(helpView, "Prune unused Docker resources") {
 		t.Errorf("expected [C] hint in help view, got: %s", helpView)
@@ -2059,4 +2061,182 @@ func TestModalErgonomics_LogsRefreshSizingAndInspectExport(t *testing.T) {
 			t.Errorf("expected missing target ID toast, got %q", m.actionMessage)
 		}
 	})
+}
+
+func TestModalHelpScrollingResizeAndFooter(t *testing.T) {
+	t.Parallel()
+
+	m := newFastTestModel()
+	m.width = 100
+	m.height = 24 // maxVisible = 8
+
+	// Opening Help resets helpScroll to 0 and renders scroll footer
+	m.helpScroll = 15
+	res, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}})
+	m = res.(Model)
+	if !m.showHelp || m.helpScroll != 0 {
+		t.Fatalf("expected showHelp=true and helpScroll=0 on '?', got showHelp=%v helpScroll=%d", m.showHelp, m.helpScroll)
+	}
+	helpView := m.View()
+	if !strings.Contains(helpView, "[? / Esc / Q] Close") || !strings.Contains(helpView, "Top/End") {
+		t.Errorf("expected help scroll/close footer hints, got:\n%s", helpView)
+	}
+
+	// Scroll down, pgdown, up, pgup, G, g
+	res, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'j'}})
+	m = res.(Model)
+	if m.helpScroll != 1 {
+		t.Errorf("expected helpScroll=1 after 'j', got %d", m.helpScroll)
+	}
+	res, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}})
+	m = res.(Model)
+	if m.helpScroll != 0 {
+		t.Errorf("expected helpScroll=0 after 'k', got %d", m.helpScroll)
+	}
+	res, _ = m.Update(tea.KeyMsg{Type: tea.KeyPgDown})
+	m = res.(Model)
+	if m.helpScroll == 0 {
+		t.Errorf("expected helpScroll > 0 after PgDown")
+	}
+	res, _ = m.Update(tea.KeyMsg{Type: tea.KeyPgUp})
+	m = res.(Model)
+	if m.helpScroll != 0 {
+		t.Errorf("expected helpScroll=0 after PgUp, got %d", m.helpScroll)
+	}
+	res, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'G'}})
+	m = res.(Model)
+	if m.helpScroll <= 0 {
+		t.Errorf("expected helpScroll > 0 after 'G', got %d", m.helpScroll)
+	}
+
+	// WindowSizeMsg clamps helpScroll when terminal grows
+	res, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 100})
+	m = res.(Model)
+	if m.helpScroll != 0 {
+		t.Errorf("expected helpScroll clamped to 0 on tall WindowSizeMsg, got %d", m.helpScroll)
+	}
+
+	// 'g' and closing Help reset scroll cleanly
+	m.height = 24
+	res, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'G'}})
+	m = res.(Model)
+	res, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'g'}})
+	m = res.(Model)
+	if m.helpScroll != 0 {
+		t.Errorf("expected helpScroll=0 after 'g', got %d", m.helpScroll)
+	}
+	res, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'?'}})
+	m = res.(Model)
+	if m.showHelp || m.helpScroll != 0 {
+		t.Errorf("expected Help closed and helpScroll=0 on second '?'")
+	}
+
+	// ModalExec custom input mode displays custom input footer hints
+	m.activeModal = ModalExec
+	m.execTargetName = "api"
+	m.execIsCustomInput = true
+	execView := m.View()
+	if !strings.Contains(execView, "[Enter]") || !strings.Contains(execView, "Execute") || !strings.Contains(execView, "Back") {
+		t.Errorf("expected Exec custom input footer hints in View, got:\n%s", execView)
+	}
+}
+
+func TestModalLogsAndInspect_SanitizeStripsANSI(t *testing.T) {
+	defer clipboard.TestLock()()
+	var buf bytes.Buffer
+	origWriter := clipboard.GetOutputWriter()
+	clipboard.SetOutputWriter(&buf)
+	defer func() { clipboard.SetOutputWriter(origWriter) }()
+
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+
+	m := newFastTestModel()
+	m.activeModal = ModalLogs
+	m.logsTargetName = "api"
+	m.logsTargetID = "c1"
+	m.logsLines = []string{
+		"\x1b[32mINFO Authorization: Bearer secret_jwt_token_99\x1b[0m",
+		"\x1b[31mERROR upstream timeout at 10.20.30.40\x1b[0m",
+	}
+
+	// Copy sanitized logs ('s') -> ANSI codes stripped, secrets and IPs redacted
+	res, _ := m.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m = res.(Model)
+	decodedLogs := decodeLastOSC52(t, buf.String())
+	if strings.Contains(decodedLogs, "\x1b[") || strings.Contains(decodedLogs, "secret_jwt_token_99") || strings.Contains(decodedLogs, "10.20.30.40") {
+		t.Errorf("expected ANSI and secrets/IPs stripped from copied logs, got:\n%q", decodedLogs)
+	}
+	if !strings.Contains(decodedLogs, "Bearer <SECRET_1>") || !strings.Contains(decodedLogs, "<IP_1>") {
+		t.Errorf("expected indexed redacted placeholders in copied logs, got:\n%q", decodedLogs)
+	}
+
+	// Export sanitized logs ('w')
+	_, logExpCmd := m.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}})
+	if logExpCmd == nil {
+		t.Fatalf("expected non-nil log export cmd")
+	}
+	logExpMsg := logExpCmd().(actions.ExportResultMsg)
+	if logExpMsg.Err != nil {
+		t.Fatalf("unexpected log export error: %v", logExpMsg.Err)
+	}
+	logData, err := os.ReadFile(logExpMsg.Path)
+	if err != nil {
+		t.Fatalf("read exported log file: %v", err)
+	}
+	if strings.Contains(string(logData), "\x1b[") || strings.Contains(string(logData), "secret_jwt_token_99") || strings.Contains(string(logData), "10.20.30.40") {
+		t.Errorf("expected ANSI and secrets/IPs stripped from exported logs:\n%s", string(logData))
+	}
+
+	// Inspect modal ANSI stripping on copy ('s') and export ('w')
+	buf.Reset()
+	m.activeModal = ModalInspect
+	m.inspectCustomTitle = "\x1b[36mCUSTOM INSPECTION: web-srv\x1b[0m"
+	m.inspectCustomLines = []string{
+		"\x1b[33mEndpoint: https://user:top_secret_pw@192.168.10.25/api\x1b[0m",
+	}
+
+	res, _ = m.handleInspectModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m = res.(Model)
+	decodedInspect := decodeLastOSC52(t, buf.String())
+	if strings.Contains(decodedInspect, "\x1b[") || strings.Contains(decodedInspect, "top_secret_pw") || strings.Contains(decodedInspect, "192.168.10.25") {
+		t.Errorf("expected ANSI and secrets/IPs stripped from copied inspect lines, got:\n%q", decodedInspect)
+	}
+
+	_, inspExpCmd := m.handleInspectModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}})
+	if inspExpCmd == nil {
+		t.Fatalf("expected non-nil inspect export cmd")
+	}
+	inspExpMsg := inspExpCmd().(actions.ExportResultMsg)
+	if inspExpMsg.Err != nil {
+		t.Fatalf("unexpected inspect export error: %v", inspExpMsg.Err)
+	}
+	inspData, err := os.ReadFile(inspExpMsg.Path)
+	if err != nil {
+		t.Fatalf("read exported inspect file: %v", err)
+	}
+	if strings.Contains(string(inspData), "\x1b[") || strings.Contains(string(inspData), "top_secret_pw") || strings.Contains(string(inspData), "192.168.10.25") {
+		t.Errorf("expected ANSI and secrets/IPs stripped from exported inspect:\n%s", string(inspData))
+	}
+}
+
+func decodeLastOSC52(t *testing.T, raw string) string {
+	t.Helper()
+	const prefix = "\x1b]52;c;"
+	idx := strings.LastIndex(raw, prefix)
+	if idx == -1 {
+		t.Fatalf("expected OSC52 sequence in %q", raw)
+	}
+	rest := raw[idx+len(prefix):]
+	end := strings.IndexByte(rest, '\a')
+	if end == -1 {
+		end = strings.Index(rest, "\x1b\\")
+	}
+	if end == -1 {
+		t.Fatalf("unterminated OSC52 sequence in %q", raw)
+	}
+	decoded, err := base64.StdEncoding.DecodeString(rest[:end])
+	if err != nil {
+		t.Fatalf("decode OSC52 payload: %v", err)
+	}
+	return string(decoded)
 }

@@ -367,7 +367,7 @@ func (m Model) handleLogsModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		sanitizedLines, res := components.SanitizeLines(linesToCopy, components.DefaultAISafeOptions())
+		sanitizedLines, res := sanitizePlainLines(linesToCopy)
 		m.copySanitizedToClipboard("log", len(sanitizedLines), res)
 		return m, nil
 
@@ -381,7 +381,7 @@ func (m Model) handleLogsModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		_, res := components.SanitizeLines(linesToExport, components.DefaultAISafeOptions())
+		_, res := sanitizePlainLines(linesToExport)
 		safeTarget := sanitizeExportTarget(m.logsTargetName, m.logsTargetID, "logs")
 		m.showToast("Exporting sanitized logs...")
 		return m, actions.ExportSanitized(safeTarget, "logs", res.Text, res.Summary())
@@ -434,16 +434,28 @@ func applyModalScrollKey(key string, scroll, total, maxVisible int) (int, bool) 
 	}
 }
 
+func sanitizePlainLines(lines []string) ([]string, components.SanitizeResult) {
+	if len(lines) == 0 {
+		return nil, components.SanitizeResult{Counts: make(map[components.SanitizeCategory]int)}
+	}
+	plainLines := make([]string, len(lines))
+	for i, line := range lines {
+		plainLines[i] = components.StripANSI(line)
+	}
+	return components.SanitizeLines(plainLines, components.DefaultAISafeOptions())
+}
+
 func sanitizeExportTarget(fallbacks ...string) string {
 	opts := components.DefaultAISafeOptions()
 	for _, raw := range fallbacks {
-		if strings.TrimSpace(raw) == "" {
+		plain := strings.TrimSpace(components.StripANSI(raw))
+		if plain == "" {
 			continue
 		}
-		if safe := components.SanitizeText(raw, opts).Text; safe != "" {
+		if safe := components.SanitizeText(plain, opts).Text; safe != "" {
 			return safe
 		}
-		return raw
+		return plain
 	}
 	return ""
 }
@@ -466,11 +478,7 @@ func (m Model) sanitizedInspectPayload() (string, int, components.SanitizeResult
 		return "", 0, components.SanitizeResult{Counts: make(map[components.SanitizeCategory]int)}
 	}
 
-	plainLines := make([]string, len(rawLines))
-	for i, line := range rawLines {
-		plainLines[i] = components.StripANSI(line)
-	}
-	sanitizedLines, res := components.SanitizeLines(plainLines, components.DefaultAISafeOptions())
+	sanitizedLines, res := sanitizePlainLines(rawLines)
 
 	targetName := m.inspectTarget.Name
 	if targetName == "" {
@@ -572,7 +580,14 @@ func (m Model) handleHelpInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "q", "esc", "?":
 		m.showHelp = false
+		m.helpScroll = 0
 		return m, nil
+	case "up", "k", "down", "j", "pgup", "pgdown", "g", "home", "G", "end":
+		total := len(modals.BuildHelpLines(m.refreshInterval, m.IsSwarmVisible(), m.IsLxcVisible()))
+		if nextScroll, handled := applyModalScrollKey(msg.String(), m.helpScroll, total, m.modalVisibleLines()); handled {
+			m.helpScroll = nextScroll
+			return m, nil
+		}
 	}
 	return m, nil
 }

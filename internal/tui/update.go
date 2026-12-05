@@ -55,6 +55,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.logsScroll = modals.ClampModalScroll(m.logsScroll, m.countFilteredLogs(), m.modalVisibleLines())
 			case ModalInspect:
 				m.inspectScroll = modals.ClampModalScroll(m.inspectScroll, m.countInspectLines(), m.modalVisibleLines())
+			default:
+				if m.showHelp {
+					totalHelp := len(modals.BuildHelpLines(m.refreshInterval, m.IsSwarmVisible(), m.IsLxcVisible()))
+					m.helpScroll = modals.ClampModalScroll(m.helpScroll, totalHelp, m.modalVisibleLines())
+				}
 			}
 		}
 		if m.embeddedShell != nil {

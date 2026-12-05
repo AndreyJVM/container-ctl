@@ -64,7 +64,7 @@ func openBrowser(url string) bool {
 
 func (m Model) handleDockerInspect() (Model, tea.Cmd) {
 	containers := m.getFilteredContainers()
-	if len(containers) > 0 && m.cursorIdx < len(containers) {
+	if m.cursorIdx >= 0 && m.cursorIdx < len(containers) {
 		c := containers[m.cursorIdx]
 		m.showToast(fmt.Sprintf("Inspecting %s...", c.Name))
 		return m, fetchContainerInspectCmd(c.ID)
@@ -74,7 +74,7 @@ func (m Model) handleDockerInspect() (Model, tea.Cmd) {
 
 func (m Model) handleDockerLogs() (Model, tea.Cmd) {
 	containers := m.getFilteredContainers()
-	if len(containers) > 0 && m.cursorIdx < len(containers) {
+	if m.cursorIdx >= 0 && m.cursorIdx < len(containers) {
 		c := containers[m.cursorIdx]
 		m.showToast(fmt.Sprintf("Loading logs for %s...", c.Name))
 		return m, fetchContainerLogsCmd(c.ID, c.Name, 120, false)
@@ -84,7 +84,7 @@ func (m Model) handleDockerLogs() (Model, tea.Cmd) {
 
 func (m Model) handleDockerStartStop() (Model, tea.Cmd) {
 	containers := m.getFilteredContainers()
-	if len(containers) > 0 && m.cursorIdx < len(containers) {
+	if m.cursorIdx >= 0 && m.cursorIdx < len(containers) {
 		c := containers[m.cursorIdx]
 		if c.State == "running" {
 			msg := fmt.Sprintf("Stopping container %s...", c.Name)
@@ -102,7 +102,7 @@ func (m Model) handleDockerStartStop() (Model, tea.Cmd) {
 
 func (m Model) handleDockerRestart() (Model, tea.Cmd) {
 	containers := m.getFilteredContainers()
-	if len(containers) > 0 && m.cursorIdx < len(containers) {
+	if m.cursorIdx >= 0 && m.cursorIdx < len(containers) {
 		c := containers[m.cursorIdx]
 		m.showToast(fmt.Sprintf("Restarting %s...", c.Name))
 		return m, restartContainerCmd(c.ID, c.Name)
@@ -112,7 +112,7 @@ func (m Model) handleDockerRestart() (Model, tea.Cmd) {
 
 func (m Model) handleDockerKill() (Model, tea.Cmd) {
 	containers := m.getFilteredContainers()
-	if len(containers) > 0 && m.cursorIdx < len(containers) {
+	if m.cursorIdx >= 0 && m.cursorIdx < len(containers) {
 		c := containers[m.cursorIdx]
 		if c.State == "running" {
 			msg := fmt.Sprintf("Force killing %s...", c.Name)
@@ -129,7 +129,7 @@ func (m Model) handleDockerKill() (Model, tea.Cmd) {
 
 func (m Model) handleDockerExec() (Model, tea.Cmd) {
 	containers := m.getFilteredContainers()
-	if len(containers) > 0 && m.cursorIdx < len(containers) {
+	if m.cursorIdx >= 0 && m.cursorIdx < len(containers) {
 		c := containers[m.cursorIdx]
 		if c.State != "running" {
 			m.showToast(fmt.Sprintf("Cannot connect: container %s is not running", c.Name))
@@ -151,7 +151,7 @@ func (m Model) handleDockerExec() (Model, tea.Cmd) {
 
 func (m Model) handleDockerRemoveModal() (Model, tea.Cmd) {
 	containers := m.getFilteredContainers()
-	if len(containers) > 0 && m.cursorIdx < len(containers) {
+	if m.cursorIdx >= 0 && m.cursorIdx < len(containers) {
 		c := containers[m.cursorIdx]
 		m.removeContainerTargetID = c.ID
 		m.removeContainerTargetName = c.Name
@@ -162,7 +162,7 @@ func (m Model) handleDockerRemoveModal() (Model, tea.Cmd) {
 
 func (m Model) handleDockerCopy() (Model, tea.Cmd) {
 	containers := m.getFilteredContainers()
-	if len(containers) > 0 && m.cursorIdx < len(containers) {
+	if m.cursorIdx >= 0 && m.cursorIdx < len(containers) {
 		c := containers[m.cursorIdx]
 		cmdText := fmt.Sprintf("%s exec -it %s sh", monitor.GetContainerCLI(), c.Name)
 		m.copyToClipboard(cmdText)
@@ -172,7 +172,7 @@ func (m Model) handleDockerCopy() (Model, tea.Cmd) {
 
 func (m Model) handleDockerOpenURL() (Model, tea.Cmd) {
 	containers := m.getFilteredContainers()
-	if len(containers) > 0 && m.cursorIdx < len(containers) {
+	if m.cursorIdx >= 0 && m.cursorIdx < len(containers) {
 		c := containers[m.cursorIdx]
 		if c.State != "running" {
 			m.showToast(fmt.Sprintf("Cannot open URL: container %s is not running", c.Name))
@@ -212,7 +212,7 @@ func (m Model) handleImagesToggleUnused() (Model, tea.Cmd) {
 
 func (m Model) handleImagesRemoveModal() (Model, tea.Cmd) {
 	images := m.getFilteredImages()
-	if len(images) > 0 && m.imageCursorIdx < len(images) {
+	if m.imageCursorIdx >= 0 && m.imageCursorIdx < len(images) {
 		img := images[m.imageCursorIdx]
 		displayName := img.Repository
 		if img.Tag != "" && img.Tag != "<none>" {
@@ -228,7 +228,7 @@ func (m Model) handleImagesRemoveModal() (Model, tea.Cmd) {
 
 func (m Model) handleImagesCopy() (Model, tea.Cmd) {
 	images := m.getFilteredImages()
-	if len(images) > 0 && m.imageCursorIdx < len(images) {
+	if m.imageCursorIdx >= 0 && m.imageCursorIdx < len(images) {
 		img := images[m.imageCursorIdx]
 		name := img.Repository
 		if img.Tag != "" && img.Tag != "<none>" {
@@ -245,7 +245,7 @@ func (m Model) handleImagesCopy() (Model, tea.Cmd) {
 
 func (m Model) handleComposeLogs() (Model, tea.Cmd) {
 	compose := m.getFilteredCompose()
-	if len(compose) > 0 && m.composeCursorIdx < len(compose) {
+	if m.composeCursorIdx >= 0 && m.composeCursorIdx < len(compose) {
 		proj := compose[m.composeCursorIdx]
 		m.showToast(fmt.Sprintf("Loading logs for %s...", proj.Name))
 		return m, fetchComposeLogsCmd(proj.Name, m.dockerInfo.Containers, 150, false)
@@ -255,7 +255,7 @@ func (m Model) handleComposeLogs() (Model, tea.Cmd) {
 
 func (m Model) handleComposeStart() (Model, tea.Cmd) {
 	compose := m.getFilteredCompose()
-	if len(compose) > 0 && m.composeCursorIdx < len(compose) {
+	if m.composeCursorIdx >= 0 && m.composeCursorIdx < len(compose) {
 		proj := compose[m.composeCursorIdx]
 		m.showToast(fmt.Sprintf("Starting Compose project %s...", proj.Name))
 		return m, startComposeCmd(proj.Name, m.dockerInfo.Containers)
@@ -265,7 +265,7 @@ func (m Model) handleComposeStart() (Model, tea.Cmd) {
 
 func (m Model) handleComposeStop() (Model, tea.Cmd) {
 	compose := m.getFilteredCompose()
-	if len(compose) > 0 && m.composeCursorIdx < len(compose) {
+	if m.composeCursorIdx >= 0 && m.composeCursorIdx < len(compose) {
 		proj := compose[m.composeCursorIdx]
 		msg := fmt.Sprintf("Stopping Compose project %s...", proj.Name)
 		if inline := monitor.AnalyzeComposeDownImpact(proj.Name, m.resourceSnapshot()).FormatInline(); inline != "" {
@@ -279,7 +279,7 @@ func (m Model) handleComposeStop() (Model, tea.Cmd) {
 
 func (m Model) handleComposeRestart() (Model, tea.Cmd) {
 	compose := m.getFilteredCompose()
-	if len(compose) > 0 && m.composeCursorIdx < len(compose) {
+	if m.composeCursorIdx >= 0 && m.composeCursorIdx < len(compose) {
 		proj := compose[m.composeCursorIdx]
 		m.showToast(fmt.Sprintf("Restarting Compose project %s...", proj.Name))
 		return m, restartComposeCmd(proj.Name, m.dockerInfo.Containers)
@@ -289,7 +289,7 @@ func (m Model) handleComposeRestart() (Model, tea.Cmd) {
 
 func (m Model) handleComposeDownModal() (Model, tea.Cmd) {
 	compose := m.getFilteredCompose()
-	if len(compose) > 0 && m.composeCursorIdx < len(compose) {
+	if m.composeCursorIdx >= 0 && m.composeCursorIdx < len(compose) {
 		proj := compose[m.composeCursorIdx]
 		m.composeDownTarget = proj.Name
 		m.openModal(ModalComposeDown)
@@ -299,7 +299,7 @@ func (m Model) handleComposeDownModal() (Model, tea.Cmd) {
 
 func (m Model) handleComposeCopy() (Model, tea.Cmd) {
 	compose := m.getFilteredCompose()
-	if len(compose) > 0 && m.composeCursorIdx < len(compose) {
+	if m.composeCursorIdx >= 0 && m.composeCursorIdx < len(compose) {
 		proj := compose[m.composeCursorIdx]
 		m.copyToClipboard(proj.Name)
 	}
@@ -312,7 +312,7 @@ func (m Model) handleComposeCopy() (Model, tea.Cmd) {
 
 func (m Model) handleNetworksInspect() (Model, tea.Cmd) {
 	networks := m.getFilteredNetworks()
-	if len(networks) > 0 && m.networkCursorIdx < len(networks) {
+	if m.networkCursorIdx >= 0 && m.networkCursorIdx < len(networks) {
 		net := networks[m.networkCursorIdx]
 		m.showToast(fmt.Sprintf("Inspecting network %s...", net.Name))
 		return m, fetchNetworkInspectCmd(net)
@@ -322,7 +322,7 @@ func (m Model) handleNetworksInspect() (Model, tea.Cmd) {
 
 func (m Model) handleNetworksCopy() (Model, tea.Cmd) {
 	networks := m.getFilteredNetworks()
-	if len(networks) > 0 && m.networkCursorIdx < len(networks) {
+	if m.networkCursorIdx >= 0 && m.networkCursorIdx < len(networks) {
 		net := networks[m.networkCursorIdx]
 		m.copyToClipboard(net.Name)
 	}
@@ -331,7 +331,7 @@ func (m Model) handleNetworksCopy() (Model, tea.Cmd) {
 
 func (m Model) handleNetworksRemoveModal() (Model, tea.Cmd) {
 	networks := m.getFilteredNetworks()
-	if len(networks) > 0 && m.networkCursorIdx < len(networks) {
+	if m.networkCursorIdx >= 0 && m.networkCursorIdx < len(networks) {
 		net := networks[m.networkCursorIdx]
 		m.removeNetworkTargetID = net.ID
 		m.removeNetworkTargetName = net.Name
@@ -347,7 +347,7 @@ func (m Model) handleNetworksRemoveModal() (Model, tea.Cmd) {
 
 func (m Model) handleVolumesInspect() (Model, tea.Cmd) {
 	volumes := m.getFilteredVolumes()
-	if len(volumes) > 0 && m.volumeCursorIdx < len(volumes) {
+	if m.volumeCursorIdx >= 0 && m.volumeCursorIdx < len(volumes) {
 		vol := volumes[m.volumeCursorIdx]
 		m.showToast(fmt.Sprintf("Inspecting volume %s...", vol.Name))
 		return m, fetchVolumeInspectCmd(vol)
@@ -357,7 +357,7 @@ func (m Model) handleVolumesInspect() (Model, tea.Cmd) {
 
 func (m Model) handleVolumesCopy() (Model, tea.Cmd) {
 	volumes := m.getFilteredVolumes()
-	if len(volumes) > 0 && m.volumeCursorIdx < len(volumes) {
+	if m.volumeCursorIdx >= 0 && m.volumeCursorIdx < len(volumes) {
 		vol := volumes[m.volumeCursorIdx]
 		m.copyToClipboard(vol.Name)
 	}
@@ -366,7 +366,7 @@ func (m Model) handleVolumesCopy() (Model, tea.Cmd) {
 
 func (m Model) handleVolumesRemoveModal() (Model, tea.Cmd) {
 	volumes := m.getFilteredVolumes()
-	if len(volumes) > 0 && m.volumeCursorIdx < len(volumes) {
+	if m.volumeCursorIdx >= 0 && m.volumeCursorIdx < len(volumes) {
 		vol := volumes[m.volumeCursorIdx]
 		m.removeVolumeTargetName = vol.Name
 		m.removeVolumeTargetInUse = vol.RefCount > 0 || len(vol.Containers) > 0
@@ -380,7 +380,7 @@ func (m Model) handleVolumesRemoveModal() (Model, tea.Cmd) {
 // -----------------------------------------------------------------------------
 
 func (m Model) handleSwarmLogs() (Model, tea.Cmd) {
-	if len(m.swarm.Services) > 0 && m.swarmCursorIdx < len(m.swarm.Services) {
+	if m.swarmCursorIdx >= 0 && m.swarmCursorIdx < len(m.swarm.Services) {
 		svc := m.swarm.Services[m.swarmCursorIdx]
 		m.showToast(fmt.Sprintf("Loading logs for %s...", svc.Name))
 		return m, fetchSwarmLogsCmd(svc.ID, svc.Name, 150, false)
@@ -389,7 +389,7 @@ func (m Model) handleSwarmLogs() (Model, tea.Cmd) {
 }
 
 func (m Model) handleSwarmCopy() (Model, tea.Cmd) {
-	if len(m.swarm.Services) > 0 && m.swarmCursorIdx < len(m.swarm.Services) {
+	if m.swarmCursorIdx >= 0 && m.swarmCursorIdx < len(m.swarm.Services) {
 		svc := m.swarm.Services[m.swarmCursorIdx]
 		m.copyToClipboard(svc.Name)
 	}
@@ -397,7 +397,7 @@ func (m Model) handleSwarmCopy() (Model, tea.Cmd) {
 }
 
 func (m Model) handleSwarmScaleModal() (Model, tea.Cmd) {
-	if len(m.swarm.Services) > 0 && m.swarmCursorIdx < len(m.swarm.Services) {
+	if m.swarmCursorIdx >= 0 && m.swarmCursorIdx < len(m.swarm.Services) {
 		svc := m.swarm.Services[m.swarmCursorIdx]
 		if strings.EqualFold(svc.Mode, "global") {
 			m.showToast("Cannot scale global Swarm service")
@@ -407,13 +407,14 @@ func (m Model) handleSwarmScaleModal() (Model, tea.Cmd) {
 		m.swarmScaleTargetName = svc.Name
 		m.swarmScaleCurrent = svc.TargetReplicas
 		m.swarmScaleDesired = svc.TargetReplicas
+		m.swarmScaleTyped = false
 		m.openModal(ModalSwarmScale)
 	}
 	return m, nil
 }
 
 func (m Model) handleSwarmQuickScale(delta int) (Model, tea.Cmd) {
-	if len(m.swarm.Services) > 0 && m.swarmCursorIdx < len(m.swarm.Services) {
+	if m.swarmCursorIdx >= 0 && m.swarmCursorIdx < len(m.swarm.Services) {
 		svc := m.swarm.Services[m.swarmCursorIdx]
 		if strings.EqualFold(svc.Mode, "global") {
 			m.showToast("Cannot scale global Swarm service")
@@ -435,7 +436,7 @@ func (m Model) handleSwarmQuickScale(delta int) (Model, tea.Cmd) {
 
 func (m Model) handleLxcInspect() (Model, tea.Cmd) {
 	containers := m.getFilteredLxc()
-	if len(containers) > 0 && m.lxcCursorIdx < len(containers) {
+	if m.lxcCursorIdx >= 0 && m.lxcCursorIdx < len(containers) {
 		c := containers[m.lxcCursorIdx]
 		m.showToast(fmt.Sprintf("Inspecting LXC container %s...", c.Name))
 		return m, fetchLxcInspectCmd(c)
@@ -445,7 +446,7 @@ func (m Model) handleLxcInspect() (Model, tea.Cmd) {
 
 func (m Model) handleLxcStartStop() (Model, tea.Cmd) {
 	containers := m.getFilteredLxc()
-	if len(containers) > 0 && m.lxcCursorIdx < len(containers) {
+	if m.lxcCursorIdx >= 0 && m.lxcCursorIdx < len(containers) {
 		c := containers[m.lxcCursorIdx]
 		if c.State == "running" {
 			m.showToast(fmt.Sprintf("Stopping LXC container %s...", c.Name))
@@ -459,7 +460,7 @@ func (m Model) handleLxcStartStop() (Model, tea.Cmd) {
 
 func (m Model) handleLxcRestart() (Model, tea.Cmd) {
 	containers := m.getFilteredLxc()
-	if len(containers) > 0 && m.lxcCursorIdx < len(containers) {
+	if m.lxcCursorIdx >= 0 && m.lxcCursorIdx < len(containers) {
 		c := containers[m.lxcCursorIdx]
 		m.showToast(fmt.Sprintf("Restarting LXC container %s...", c.Name))
 		return m, restartLxcContainerCmd(c.Name)
@@ -469,7 +470,7 @@ func (m Model) handleLxcRestart() (Model, tea.Cmd) {
 
 func (m Model) handleLxcCopy() (Model, tea.Cmd) {
 	containers := m.getFilteredLxc()
-	if len(containers) > 0 && m.lxcCursorIdx < len(containers) {
+	if m.lxcCursorIdx >= 0 && m.lxcCursorIdx < len(containers) {
 		c := containers[m.lxcCursorIdx]
 		cmdText := monitor.LxcAttachCommand(c.Name)
 		if cmdText == "" {

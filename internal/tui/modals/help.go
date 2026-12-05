@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/AndreyJVM/container-ctl/internal/tui/theme"
+	"github.com/charmbracelet/lipgloss"
 )
 
 const helpKeyColumnWidth = 34
@@ -20,12 +21,8 @@ type helpSection struct {
 	items []helpItem
 }
 
-// RenderHelp renders the categorized and aligned keyboard shortcuts help dialog box.
-func RenderHelp(refreshInterval time.Duration, visibleFlags ...bool) string {
-	var s strings.Builder
-
-	s.WriteString(theme.TitleStyle.Render("HOTKEYS: HELP & KEYBOARD SHORTCUTS") + "\n\n")
-
+// BuildHelpLines builds formatted help lines for the given refresh interval and visible optional tabs.
+func BuildHelpLines(refreshInterval time.Duration, visibleFlags ...bool) []string {
 	swarmVisible := true
 	if len(visibleFlags) > 0 {
 		swarmVisible = visibleFlags[0]
@@ -149,24 +146,72 @@ func RenderHelp(refreshInterval time.Duration, visibleFlags ...bool) string {
 		)
 	}
 
+	var lines []string
 	for _, sec := range sections {
-		s.WriteString(fmt.Sprintf("  %s\n", theme.CyanStyle.Render("• "+sec.title)))
+		lines = append(lines, "  "+theme.CyanStyle.Render("• "+sec.title))
 		for _, item := range sec.items {
 			padCount := helpKeyColumnWidth - len([]rune(item.key))
 			padding := ""
 			if padCount > 0 {
 				padding = strings.Repeat(" ", padCount)
 			}
-			s.WriteString(fmt.Sprintf("    %s%s %s\n",
+			lines = append(lines, fmt.Sprintf("    %s%s %s",
 				theme.GreenStyle.Render(item.key),
 				padding,
 				item.desc,
 			))
 		}
-		s.WriteString("\n")
+		lines = append(lines, "")
 	}
 
-	s.WriteString(fmt.Sprintf("  Auto-refresh interval: %s\n", theme.YellowStyle.Render(refreshInterval.String())))
+	lines = append(lines, fmt.Sprintf("  %s", theme.DimStyle.Render("Tip: Press [↑/↓] or [PgUp/PgDn] to scroll sections")))
+	return lines
+}
+
+// RenderHelp renders the categorized and aligned keyboard shortcuts help dialog box.
+func RenderHelp(refreshInterval time.Duration, visibleFlags ...bool) string {
+	return RenderHelpWithSize(refreshInterval, 0, 0, 0, visibleFlags...)
+}
+
+// RenderHelpWithSize renders the help dialog box with scrolling and viewport adaptation for terminal dimensions.
+func RenderHelpWithSize(refreshInterval time.Duration, scroll, width, height int, visibleFlags ...bool) string {
+	var s strings.Builder
+	s.WriteString(theme.TitleStyle.Render("HOTKEYS: HELP & KEYBOARD SHORTCUTS") + "\n")
+	s.WriteString(fmt.Sprintf("  Auto-refresh interval: %s\n\n", theme.YellowStyle.Render(refreshInterval.String())))
+
+	lines := BuildHelpLines(refreshInterval, visibleFlags...)
+
+	maxLineWidth := 0
+	if width > 0 {
+		maxLineWidth = max(MinLogLineWidth, width-LogModalBorderMargin)
+	}
+	formatLine := func(l string) string {
+		if maxLineWidth > 0 && lipgloss.Width(l) > maxLineWidth {
+			return lipgloss.NewStyle().MaxWidth(maxLineWidth).Render(l)
+		}
+		return l
+	}
+
+	maxVisible := len(lines)
+	if height > 0 {
+		maxVisible = CalculateVisibleRows(height, DefaultMaxVisibleLogs)
+	}
+	if maxVisible <= 0 {
+		maxVisible = 1
+	}
+
+	if len(lines) <= maxVisible {
+		for _, l := range lines {
+			s.WriteString(formatLine(l) + "\n")
+		}
+		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render("[? / Esc / Q] Close")))
+	} else {
+		start, end := calculateLogRange(len(lines), scroll, maxVisible)
+		for i := start; i < end; i++ {
+			s.WriteString(formatLine(lines[i]) + "\n")
+		}
+		s.WriteString(fmt.Sprintf("\n  %s\n", theme.DimStyle.Render(fmt.Sprintf("[Lines %d-%d of %d]  •  ↑/↓/PgUp/PgDn Scroll  •  [? / Esc / Q] Close", start+1, end, len(lines)))))
+	}
 
 	return theme.BoxStyle.Render(s.String())
 }

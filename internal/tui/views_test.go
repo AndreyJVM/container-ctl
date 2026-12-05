@@ -1161,3 +1161,102 @@ func TestModel_RenderRemoveModals_SingleAndBatch(t *testing.T) {
 		t.Errorf("expected batch volume remove modal in View, got: %s", vBatchVol)
 	}
 }
+
+func TestViewModel_ToastTruncationAndTableMaxRows(t *testing.T) {
+	t.Parallel()
+
+	t.Run("long toast truncates to terminal width while preserving full actionMessage", func(t *testing.T) {
+		t.Parallel()
+		m := newFastTestModel()
+		m.width = 80
+		m.height = 30
+		longMsg := "Exported sanitized inspect bundle to " + strings.Repeat("segment/", 15) + "output.txt"
+		m.actionMessage = longMsg
+		m.actionMessageExpiry = time.Now().Add(5 * time.Second)
+
+		v := m.View()
+		if m.actionMessage != longMsg {
+			t.Errorf("expected full actionMessage preserved on model")
+		}
+		if !strings.Contains(v, "[!] Exported sanitized") || !strings.Contains(v, "...") {
+			t.Errorf("expected truncated toast in View, got:\n%s", v)
+		}
+		if h := lipgloss.Height(v); h != m.height {
+			t.Errorf("expected View height %d with long toast on width=80, got %d", m.height, h)
+		}
+	})
+
+	t.Run("calculateTableMaxRows scopes sort overhead to TabDocker and accounts for onlyUnusedImages", func(t *testing.T) {
+		t.Parallel()
+		m := newFastTestModel()
+		m.height = 32
+		m.width = 100
+		m.hideDetails = true
+
+		// Sort mode overhead only applies to TabDocker
+		m.activeTab = TabDocker
+		m.containerSortMode = SortDefault
+		dockerDefaultRows := m.calculateTableMaxRows(0)
+		m.containerSortMode = SortCPU
+		dockerSortedRows := m.calculateTableMaxRows(0)
+		if dockerSortedRows != dockerDefaultRows-2 {
+			t.Errorf("expected Docker SortCPU to subtract 2 rows (%d -> %d), got %d", dockerDefaultRows, dockerDefaultRows-2, dockerSortedRows)
+		}
+
+		for _, otherTab := range []TabID{TabImages, TabCompose, TabLxc} {
+			m.activeTab = otherTab
+			m.containerSortMode = SortCPU
+			otherRows := m.calculateTableMaxRows(0)
+			if otherRows != dockerDefaultRows {
+				t.Errorf("expected tab %d maxRows (%d) unaffected by Docker SortCPU, got %d", otherTab, dockerDefaultRows, otherRows)
+			}
+		}
+
+		// onlyUnusedImages subtracts banner overhead on TabImages and fits viewport height
+		m.activeTab = TabImages
+		m.onlyUnusedImages = false
+		normalImgRows := m.calculateTableMaxRows(8)
+		m.onlyUnusedImages = true
+		unusedImgRows := m.calculateTableMaxRows(8)
+		if unusedImgRows != normalImgRows-2 {
+			t.Errorf("expected onlyUnusedImages to subtract 2 rows (%d -> %d), got %d", normalImgRows, normalImgRows-2, unusedImgRows)
+		}
+
+		m.hideDetails = false
+		m.images = make([]monitor.DockerImage, 25)
+		for i := range m.images {
+			m.images[i] = monitor.DockerImage{ID: "sha256:unused" + string(rune('a'+i)), Repository: "unused", Tag: "latest", InUse: false}
+		}
+		if h := lipgloss.Height(m.View()); h != m.height {
+			t.Errorf("expected TabImages with onlyUnusedImages view height %d, got %d", m.height, h)
+		}
+	})
+
+	t.Run("renderSwarmTab windows large service lists to fit terminal height", func(t *testing.T) {
+		t.Parallel()
+		m := newFastTestModel()
+		m.width = 120
+		m.height = 30
+		m.activeTab = TabSwarm
+		m.showSwarm = true
+		services := make([]monitor.SwarmService, 20)
+		for i := range services {
+			services[i] = monitor.SwarmService{ID: "svc", Name: "service", Mode: "replicated", Replicas: "1/1", RunningReplicas: 1, TargetReplicas: 1}
+		}
+		m.swarm = monitor.SwarmSummary{
+			IsActive:      true,
+			NodesCount:    1,
+			ManagersCount: 1,
+			Nodes:         []monitor.SwarmNode{{ID: "n1", Hostname: "mgr", Role: "manager", State: "ready", IsLeader: true}},
+			Services:      services,
+		}
+
+		v := m.View()
+		if !strings.Contains(v, "of 20]") || !strings.Contains(v, "more below") {
+			t.Errorf("expected Swarm service windowing badge and hint at height=30, got:\n%s", v)
+		}
+		if h := lipgloss.Height(v); h != m.height {
+			t.Errorf("expected Swarm tab view height %d, got %d", m.height, h)
+		}
+	})
+}

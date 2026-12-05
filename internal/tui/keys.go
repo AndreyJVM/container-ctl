@@ -42,6 +42,7 @@ func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case "?":
 		m.showHelp = true
+		m.helpScroll = 0
 		return m, nil
 
 	// Tab navigation.

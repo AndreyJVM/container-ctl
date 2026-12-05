@@ -461,3 +461,29 @@ func TestModel_EmptySelectionEdgeCases(t *testing.T) {
 		t.Errorf("expected no-op when no volumes selected")
 	}
 }
+
+func TestModel_NegativeCursorToggleSelectionSafety(t *testing.T) {
+	t.Parallel()
+
+	m := newFastTestModel()
+	m.dockerInfo = monitor.DockerSummary{
+		Status:     "running",
+		Containers: []monitor.ContainerItem{testutil.AContainer(testutil.WithID("c1"), testutil.WithName("api"))},
+	}
+	m.images = []monitor.DockerImage{{ID: "img1", Repository: "alpine", Tag: "latest"}}
+	m.networks = []monitor.DockerNetwork{{ID: "net1", Name: "appnet"}}
+	m.volumes = []monitor.DockerVolume{{Name: "appvol"}}
+
+	m.SetCursorForTesting(-1)
+
+	for _, tab := range []TabID{TabDocker, TabImages, TabNetworks, TabVolumes} {
+		m.activeTab = tab
+		res, _ := m.Update(tea.KeyMsg{Type: tea.KeySpace})
+		m = res.(Model)
+	}
+
+	if len(m.selectedContainers) != 0 || len(m.selectedImages) != 0 ||
+		len(m.selectedNetworks) != 0 || len(m.selectedVolumes) != 0 {
+		t.Errorf("expected no selections when toggling Space with cursor=-1")
+	}
+}
