@@ -395,5 +395,325 @@ func TestParseLXDInstancesJSON_Invalid(t *testing.T) {
 	if _, err := parseLXDInstancesJSON([]byte("{invalid"), BackendLXD); err == nil {
 		t.Fatalf("expected error for malformed JSON")
 	}
+}
+
+func TestAttachCommand_Backends(t *testing.T) {
+	defer SetGOOSForTesting(func() string { return "linux" })()
+
+	t.Run("lxd backend", func(t *testing.T) {
+		defer SetLookPathForTesting(func(bin string) (string, error) {
+			if bin == "lxc" {
+				return "/usr/bin/lxc", nil
+			}
+			return "", exec.ErrNotFound
+		})()
+		if got := AttachCommand("db-1"); got != "lxc exec db-1 -- sh" {
+			t.Errorf("AttachCommand(db-1) = %q, want %q", got, "lxc exec db-1 -- sh")
+		}
+	})
+
+	t.Run("no backend falls back to lxc-attach", func(t *testing.T) {
+		defer SetLookPathForTesting(func(string) (string, error) {
+			return "", exec.ErrNotFound
+		})()
+		if got := AttachCommand("box-1"); got != "lxc-attach -n box-1" {
+			t.Errorf("AttachCommand(box-1) = %q, want %q", got, "lxc-attach -n box-1")
+		}
+	})
+}
+
+func TestGetSummary_LXDErrorAndRunnerNotFound(t *testing.T) {
+	defer SetGOOSForTesting(func() string { return "linux" })()
+
+	t.Run("lxd backend success", func(t *testing.T) {
+		defer SetLookPathForTesting(func(bin string) (string, error) {
+			if bin == "lxc" {
+				return "/usr/bin/lxc", nil
+			}
+			return "", exec.ErrNotFound
+		})()
+		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+			if name != "lxc" || strings.Join(args, " ") != "list --format json" {
+				t.Fatalf("unexpected command: %s %v", name, args)
+			}
+			return []byte(`[{"name":"c1","status":"Running","type":"","state":{"status":"Running","pid":10,"memory":{"usage":2048}}}]`), nil, nil
+		})()
+
+		s := GetSummary()
+		if !s.Available || s.Status != StatusAvailable || s.Backend != BackendLXD || len(s.Containers) != 1 {
+			t.Fatalf("unexpected LXD summary: %+v", s)
+		}
+		if s.Containers[0].Type != "container" || s.Containers[0].MemoryDisplay != "2.0 KB" {
+			t.Fatalf("unexpected LXD container normalization: %+v", s.Containers[0])
+		}
+	})
+
+	t.Run("non-permission CLI error sets StatusError", func(t *testing.T) {
+		defer SetLookPathForTesting(func(bin string) (string, error) {
+			if bin == "incus" {
+				return "/usr/bin/incus", nil
+			}
+			return "", exec.ErrNotFound
+		})()
+		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+			return nil, []byte("daemon unreachable"), errors.New("exit status 1")
+		})()
+
+		s := GetSummary()
+		if !s.Available || s.Status != StatusError || !strings.Contains(s.Error, "daemon unreachable") {
+			t.Fatalf("unexpected StatusError summary: %+v", s)
+		}
+	})
+
+	t.Run("exec.ErrNotFound sets StatusNotInstalled", func(t *testing.T) {
+		defer SetLookPathForTesting(func(bin string) (string, error) {
+			if bin == "incus" {
+				return "/usr/bin/incus", nil
+			}
+			return "", exec.ErrNotFound
+		})()
+		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+			return nil, nil, exec.ErrNotFound
+		})()
+
+		s := GetSummary()
+		if s.Available || s.Status != StatusNotInstalled {
+			t.Fatalf("expected StatusNotInstalled when runner returns ErrNotFound, got: %+v", s)
+		}
+	})
+}
+
+func TestGetSummary_ClassicLXC_EdgeCasesAndInfoCap(t *testing.T) {
+	defer SetGOOSForTesting(func() string { return "linux" })()
+
+	t.Run("lxc-ls error and permission denied", func(t *testing.T) {
+		defer SetLookPathForTesting(func(bin string) (string, error) {
+			if bin == "lxc-ls" {
+				return "/usr/bin/lxc-ls", nil
+			}
+			return "", exec.ErrNotFound
+		})()
+		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+			return nil, []byte("Operation not permitted"), errors.New("exit status 1")
+		})()
+
+		s := GetSummary()
+		if !s.Available || s.Status != StatusPermissionDenied {
+			t.Fatalf("expected StatusPermissionDenied, got: %+v", s)
+		}
+	})
+
+	t.Run("empty lxc-ls output returns zero containers", func(t *testing.T) {
+		defer SetLookPathForTesting(func(bin string) (string, error) {
+			if bin == "lxc-ls" {
+				return "/usr/bin/lxc-ls", nil
+			}
+			return "", exec.ErrNotFound
+		})()
+		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+			return []byte("\n  \n"), nil, nil
+		})()
+
+		s := GetSummary()
+		if !s.Available || s.Status != StatusAvailable || len(s.Containers) != 0 {
+			t.Fatalf("expected empty available classic summary, got: %+v", s)
+		}
+	})
+
+	t.Run("missing lxc-info leaves state unknown", func(t *testing.T) {
+		defer SetLookPathForTesting(func(bin string) (string, error) {
+			if bin == "lxc-ls" {
+				return "/usr/bin/lxc-ls", nil
+			}
+			return "", exec.ErrNotFound
+		})()
+		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+			if name == "lxc-ls" {
+				return []byte("c1\nc2\n"), nil, nil
+			}
+			return nil, nil, errors.New("lxc-info should not be called")
+		})()
+
+		s := GetSummary()
+		if len(s.Containers) != 2 || s.Containers[0].State != "unknown" || s.Containers[1].State != "unknown" {
+			t.Fatalf("expected unknown state without lxc-info, got: %+v", s.Containers)
+		}
+	})
+
+	t.Run("info error fallback and MaxClassicInfoContainers cap", func(t *testing.T) {
+		defer SetLookPathForTesting(func(bin string) (string, error) {
+			if bin == "lxc-ls" || bin == "lxc-info" {
+				return "/usr/bin/" + bin, nil
+			}
+			return "", exec.ErrNotFound
+		})()
+
+		var names []string
+		for i := 0; i < MaxClassicInfoContainers+2; i++ {
+			names = append(names, "ct-"+string(rune('a'+(i/26)))+string(rune('a'+(i%26))))
+		}
+
+		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+			if name == "lxc-ls" {
+				return []byte(strings.Join(names, "\n")), nil, nil
+			}
+			if name == "lxc-info" && len(args) == 2 {
+				if args[1] == names[0] {
+					return nil, []byte("info failed"), errors.New("exit status 1")
+				}
+				return []byte("State: RUNNING\nPID: -5\nmalformed-line\nEmpty:\n"), nil, nil
+			}
+			return nil, nil, errors.New("unexpected command")
+		})()
+
+		s := GetSummary()
+		if len(s.Containers) != MaxClassicInfoContainers+2 {
+			t.Fatalf("expected %d containers, got %d", MaxClassicInfoContainers+2, len(s.Containers))
+		}
+		if s.Containers[0].State != "unknown" {
+			t.Errorf("expected failed lxc-info container to default to unknown, got %+v", s.Containers[0])
+		}
+		if s.Containers[1].State != "running" || s.Containers[1].PID != 0 {
+			t.Errorf("expected parsed running container with non-positive PID ignored, got %+v", s.Containers[1])
+		}
+		last := s.Containers[len(s.Containers)-1]
+		if last.State != "unknown" {
+			t.Errorf("expected container beyond MaxClassicInfoContainers to skip lxc-info and stay unknown, got %+v", last)
+		}
+	})
+}
+
+func TestGetContainerInfoAndLifecycle_ErrorAndLXDPaths(t *testing.T) {
+	t.Run("non-linux returns error", func(t *testing.T) {
+		defer SetGOOSForTesting(func() string { return "freebsd" })()
+		if _, err := GetContainerInfo("web1"); err == nil {
+			t.Errorf("expected error on non-linux")
+		}
+		if err := StartContainer("web1"); err == nil {
+			t.Errorf("expected lifecycle error on non-linux")
+		}
+	})
+
+	defer SetGOOSForTesting(func() string { return "linux" })()
+
+	t.Run("no backend returns error", func(t *testing.T) {
+		defer SetLookPathForTesting(func(string) (string, error) {
+			return "", exec.ErrNotFound
+		})()
+		if _, err := GetContainerInfo("web1"); err == nil {
+			t.Errorf("expected error when no backend installed")
+		}
+		if err := StopContainer("web1"); err == nil {
+			t.Errorf("expected error when no backend installed")
+		}
+	})
+
+	t.Run("lxd backend info and lifecycle errors", func(t *testing.T) {
+		defer SetLookPathForTesting(func(bin string) (string, error) {
+			if bin == "lxc" {
+				return "/usr/bin/lxc", nil
+			}
+			return "", exec.ErrNotFound
+		})()
+		var calls []string
+		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+			calls = append(calls, name+" "+strings.Join(args, " "))
+			if len(args) > 0 && args[0] == "stop" {
+				return nil, []byte("cannot stop"), errors.New("exit status 1")
+			}
+			return []byte("Name: c1\nStatus: Stopped"), nil, nil
+		})()
+
+		info, err := GetContainerInfo("c1")
+		if err != nil || !strings.Contains(info, "Name: c1") {
+			t.Fatalf("unexpected GetContainerInfo LXD result: %q %v", info, err)
+		}
+		if err := StartContainer("c1"); err != nil {
+			t.Fatalf("unexpected StartContainer error: %v", err)
+		}
+		if err := StopContainer("c1"); err == nil || !strings.Contains(err.Error(), "cannot stop") {
+			t.Fatalf("expected wrapped CLI error from StopContainer, got %v", err)
+		}
+		if len(calls) != 3 || calls[0] != "lxc info -- c1" || calls[1] != "lxc start -- c1" || calls[2] != "lxc stop -- c1" {
+			t.Errorf("unexpected LXD command sequence: %v", calls)
+		}
+	})
+
+	t.Run("classic backend info and unsupported action/backend", func(t *testing.T) {
+		defer SetLookPathForTesting(func(bin string) (string, error) {
+			if bin == "lxc-ls" {
+				return "/usr/bin/lxc-ls", nil
+			}
+			return "", exec.ErrNotFound
+		})()
+		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+			if name != "lxc-info" || strings.Join(args, " ") != "-n web1" {
+				t.Fatalf("unexpected classic info command: %s %v", name, args)
+			}
+			return []byte("Name: web1"), nil, nil
+		})()
+
+		info, err := GetContainerInfo("web1")
+		if err != nil || info != "Name: web1" {
+			t.Fatalf("unexpected classic GetContainerInfo result: %q %v", info, err)
+		}
+		if err := runLifecycleAction("freeze", "web1"); err == nil || !strings.Contains(err.Error(), "unsupported LXC action") {
+			t.Errorf("expected unsupported action error, got %v", err)
+		}
+	})
+}
+
+func TestFormatMemoryBytesAndRunnerHelpers(t *testing.T) {
+	cases := []struct {
+		in   int64
+		want string
+	}{
+		{-1, ""},
+		{0, ""},
+		{512, "512 B"},
+		{2048, "2.0 KB"},
+		{3 * 1024 * 1024, "3.0 MB"},
+		{2 * 1024 * 1024 * 1024, "2.0 GB"},
+	}
+	for _, tc := range cases {
+		if got := formatMemoryBytes(tc.in); got != tc.want {
+			t.Errorf("formatMemoryBytes(%d) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	// cappedBuffer with non-positive limit writes unbounded
+	unbounded := &cappedBuffer{limit: 0}
+	if _, err := unbounded.Write([]byte("hello world")); err != nil || string(unbounded.Bytes()) != "hello world" {
+		t.Errorf("unexpected cappedBuffer(0) behavior: %q %v", string(unbounded.Bytes()), err)
+	}
+
+	// Set*ForTesting(nil) restores defaults cleanly
+	SetLookPathForTesting(nil)()
+	SetCommandRunnerForTesting(nil)()
+	SetGOOSForTesting(nil)()
+
+	// isPermissionError variants
+	for _, msg := range []string{"operation not permitted", "must be root", "user is not in the incus-admin group", "not in the lxd group"} {
+		if !isPermissionError(nil, nil, []byte(msg)) {
+			t.Errorf("expected isPermissionError=true for %q", msg)
+		}
+	}
+
+	// formatCLIError branches
+	if e := formatCLIError("op", "tgt", []byte("out msg"), nil, nil); e == nil || !strings.Contains(e.Error(), "op tgt failed: out msg") {
+		t.Errorf("unexpected formatCLIError stdout-only result: %v", e)
+	}
+	if e := formatCLIError("op", "", nil, []byte("err msg"), nil); e == nil || !strings.Contains(e.Error(), "op failed: err msg") {
+		t.Errorf("unexpected formatCLIError empty-target result: %v", e)
+	}
+	if e := formatCLIError("op", "tgt", nil, nil, errors.New("boom")); e == nil || !strings.Contains(e.Error(), "op tgt failed: boom") {
+		t.Errorf("unexpected formatCLIError target+err result: %v", e)
+	}
+	if e := formatCLIError("op", "tgt", nil, nil, nil); e == nil || !strings.Contains(e.Error(), "op tgt failed: unknown error") {
+		t.Errorf("unexpected formatCLIError unknown target error: %v", e)
+	}
+	if e := formatCLIError("op", "", nil, nil, nil); e == nil || !strings.Contains(e.Error(), "op failed: unknown error") {
+		t.Errorf("unexpected formatCLIError unknown error: %v", e)
+	}
 	_ = bytes.Buffer{}
 }

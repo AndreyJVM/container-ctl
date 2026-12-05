@@ -124,4 +124,50 @@ func TestRenderLxc_TableAndFiltering(t *testing.T) {
 	if strings.Contains(filteredEmpty, "SELECTED LXC CONTAINER") {
 		t.Errorf("did not expect details card when HideDetails=true")
 	}
+
+	// Empty list without filter
+	emptyNoFilter := RenderLxc(LxcContext{
+		Summary: monitor.LxcSummary{
+			Available: true,
+			Status:    monitor.LxcStatusAvailable,
+			Backend:   monitor.LxcBackendIncus,
+		},
+		Width: 90,
+	})
+	testutil.AssertContainsAll(t, emptyNoFilter, "No LXC containers found.")
+
+	// Error state with empty error message uses "unknown error"
+	errUnknown := RenderLxc(LxcContext{
+		Summary: monitor.LxcSummary{
+			Available: true,
+			Status:    monitor.LxcStatusError,
+			Backend:   monitor.LxcBackendLXD,
+		},
+		Width: 90,
+	})
+	testutil.AssertContainsAll(t, errUnknown, "unknown error")
+
+	// Scrolled windowing ("more above") + remaining states + secret masking in Image field
+	many := []monitor.LxcContainer{
+		{Name: "c1", State: "frozen", Backend: "incus"},
+		{Name: "c2", State: "starting", Backend: "incus"},
+		{Name: "c3", State: "stopping", Backend: "incus"},
+		{Name: "c4", State: "error", Backend: "incus", Image: "https://user:secret_img_pw@repo.internal/img"},
+	}
+	scrolled := RenderLxc(LxcContext{
+		Summary: monitor.LxcSummary{
+			Available: true,
+			Status:    monitor.LxcStatusAvailable,
+			Backend:   monitor.LxcBackendIncus,
+		},
+		Containers: many,
+		TotalCount: len(many),
+		CursorIdx:  3,
+		Width:      100,
+		MaxRows:    2,
+	})
+	testutil.AssertContainsAll(t, scrolled, "more above", "SELECTED LXC CONTAINER: c4")
+	if strings.Contains(scrolled, "secret_img_pw") {
+		t.Errorf("RenderLxc leaked secret in Image field:\n%s", scrolled)
+	}
 }

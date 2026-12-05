@@ -377,3 +377,27 @@ func TestRenderFooter_DividerWidth(t *testing.T) {
 		}
 	})
 }
+
+func TestRenderFooter_BatchSelectionMode(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Tab 1 Containers batch selection", func(t *testing.T) {
+		t.Parallel()
+		footer := RenderFooter(FooterContext{ActiveTab: 1, SelectedCount: 3, Width: 120})
+		testutil.AssertContainsAll(t, footer, "[Space]", "Toggle", "[A]", "Select All", "[Esc]", "Clear", "Start/Stop (3)", "Restart (3)", "Kill (3)", "Remove (3)")
+	})
+
+	t.Run("Tab 2 Images batch selection", func(t *testing.T) {
+		t.Parallel()
+		footer := RenderFooter(FooterContext{ActiveTab: 2, SelectedCount: 2, Width: 120})
+		testutil.AssertContainsAll(t, footer, "[Space]", "Toggle", "[A]", "Select All", "Remove (2)")
+	})
+
+	t.Run("Tab 4 Networks and Tab 5 Volumes batch selection", func(t *testing.T) {
+		t.Parallel()
+		for _, tab := range []int{4, 5} {
+			footer := RenderFooter(FooterContext{ActiveTab: tab, SelectedCount: 4, Width: 120})
+			testutil.AssertContainsAll(t, footer, "[Space]", "Toggle", "[A]", "Select All", "Remove (4)")
+		}
+	})
+}

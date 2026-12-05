@@ -367,3 +367,94 @@ func TestDiagnoseContainer_HealthyAndDetailParity(t *testing.T) {
 		t.Errorf("expected critical findings sorted before warnings, got first: %+v", findings[0])
 	}
 }
+
+func TestDiagnoseContainer_AdditionalBranchesAndCaps(t *testing.T) {
+	t.Parallel()
+
+	t.Run("OOMKilled without exit 137 uses generic OOM summary", func(t *testing.T) {
+		t.Parallel()
+		findings := DiagnoseContainer(ContainerItem{
+			State:     "exited",
+			ExitCode:  1,
+			OOMKilled: true,
+		})
+		f, ok := hasDiagnosticCode(findings, "oom_killed")
+		if !ok || f.Summary != "OOMKilled (out of memory)" {
+			t.Fatalf("unexpected OOM summary: %+v", findings)
+		}
+	})
+
+	t.Run("restarting state with zero count uses generic summary", func(t *testing.T) {
+		t.Parallel()
+		findings := DiagnoseContainer(ContainerItem{
+			State:        "restarting",
+			RestartCount: 0,
+		})
+		f, ok := hasDiagnosticCode(findings, "restart_loop")
+		if !ok || f.Summary != "Container is in a restart loop" {
+			t.Fatalf("unexpected restart_loop summary: %+v", findings)
+		}
+	})
+
+	t.Run("health parsed from status when Health field is empty", func(t *testing.T) {
+		t.Parallel()
+		findings := DiagnoseContainer(ContainerItem{
+			State:  "running",
+			Status: "Up 5m (unhealthy)",
+		})
+		if _, ok := hasDiagnosticCode(findings, "unhealthy"); !ok {
+			t.Fatalf("expected unhealthy parsed from Status, got: %+v", findings)
+		}
+	})
+
+	t.Run("startup crash variations and nil logs", func(t *testing.T) {
+		t.Parallel()
+		if got := DiagnoseLogs(nil); got != nil {
+			t.Fatalf("expected nil for empty logs, got %+v", got)
+		}
+		for _, line := range []string{
+			"fatal error: runtime: out of memory",
+			"exec /usr/local/bin/app: exec format error",
+			"entrypoint error: /app/run: no such file or directory",
+			"permission denied reading /var/run/app.sock",
+		} {
+			f := DiagnoseLogs([]string{"   ", line})
+			if len(f) == 0 {
+				t.Errorf("expected finding for %q", line)
+			}
+		}
+	})
+
+	t.Run("findings capped at MaxDiagnosticFindings and sorted with info last", func(t *testing.T) {
+		t.Parallel()
+		findings := DiagnoseContainer(ContainerItem{
+			State:            "running",
+			Health:           HealthStatusUnhealthy,
+			RestartCount:     6,
+			MemoryLimitBytes: 512 * 1024 * 1024,
+			LimitsKnown:      true,
+		},
+			"bind: address already in use",
+			"java.lang.OutOfMemoryError: Java heap space",
+			"operation not permitted on /data",
+			"panic: startup boom",
+		)
+		if len(findings) != MaxDiagnosticFindings {
+			t.Fatalf("expected %d findings cap, got %d: %+v", MaxDiagnosticFindings, len(findings), findings)
+		}
+		for i := 1; i < len(findings); i++ {
+			if severityRank(findings[i-1].Severity) > severityRank(findings[i].Severity) {
+				t.Errorf("findings not sorted by severity: %+v", findings)
+			}
+		}
+	})
+
+	t.Run("byte scan budget truncates very long lines safely", func(t *testing.T) {
+		t.Parallel()
+		huge := strings.Repeat("x", MaxDiagnosticLogScanBytes+128) + " bind: address already in use"
+		findings := DiagnoseLogs([]string{"should not be reached", huge})
+		if _, ok := hasDiagnosticCode(findings, "port_conflict"); !ok {
+			t.Errorf("expected port_conflict in tail of oversized line, got: %+v", findings)
+		}
+	})
+}

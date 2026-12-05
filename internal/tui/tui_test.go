@@ -14,6 +14,7 @@ import (
 	"github.com/AndreyJVM/container-ctl/internal/module"
 	"github.com/AndreyJVM/container-ctl/internal/monitor"
 	"github.com/AndreyJVM/container-ctl/internal/tui/actions"
+	"github.com/AndreyJVM/container-ctl/internal/tui/components"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -1021,4 +1022,79 @@ func TestModel_Update_ExportResultMsg(t *testing.T) {
 	if !strings.Contains(updated.actionMessage, "Export error: disk full") {
 		t.Errorf("unexpected error export toast: %q", updated.actionMessage)
 	}
+}
+
+func TestModel_WithShowLxc_And_LxcFetchInclusion(t *testing.T) {
+	t.Parallel()
+
+	m := NewModelWithOptions(2*time.Second, int(TabDocker), "v0.23.2", WithShowLxc(true))
+	if !m.showLxc || !m.IsLxcVisible() {
+		t.Errorf("expected WithShowLxc(true) to enable LXC visibility")
+	}
+
+	if shouldIncludeLxcFetch(nil) {
+		t.Errorf("expected false for nil registry")
+	}
+	regNoLxc := module.NewRegistry()
+	regNoLxc.Register(module.ContainersModule)
+	if shouldIncludeLxcFetch(regNoLxc) {
+		t.Errorf("expected false when LXC module is not registered")
+	}
+
+	regWithLxc := module.NewRegistry()
+	regWithLxc.Register(module.LxcModule)
+	if !shouldIncludeLxcFetch(regWithLxc) {
+		t.Errorf("expected true when LXC module is registered and enabled by default")
+	}
+	disabled := false
+	regWithLxc.SetModuleConfig(module.IDLxc, module.Config{Enabled: &disabled})
+	if shouldIncludeLxcFetch(regWithLxc) {
+		t.Errorf("expected false when LXC module is disabled in config")
+	}
+}
+
+func TestModel_CopySanitizedToClipboard_ErrorAndOversize(t *testing.T) {
+	defer clipboard.TestLock()()
+	origWriter := clipboard.GetOutputWriter()
+	defer func() { clipboard.SetOutputWriter(origWriter) }()
+
+	m := newFastTestModel()
+
+	// Clipboard write error
+	clipboard.SetOutputWriter(failingClipWriter{})
+	m.copySanitizedToClipboard("log", 2, components.SanitizeResult{
+		Text:   "line1\nline2",
+		Counts: map[components.SanitizeCategory]int{},
+	})
+	if !strings.Contains(m.actionMessage, "Clipboard error:") {
+		t.Errorf("expected Clipboard error toast, got %q", m.actionMessage)
+	}
+
+	// Oversize sanitized payload (>100 KB) includes summary and export hint
+	var buf bytes.Buffer
+	clipboard.SetOutputWriter(&buf)
+	m.copySanitizedToClipboard("inspect", 10, components.SanitizeResult{
+		Text:          strings.Repeat("z", clipboard.DefaultMaxClipboardSize+1),
+		TotalRedacted: 2,
+		Counts:        map[components.SanitizeCategory]int{components.CategoryIP: 2},
+	})
+	if !strings.Contains(m.actionMessage, "100 KB") || !strings.Contains(m.actionMessage, "redacted: 2 IPs") || !strings.Contains(m.actionMessage, "[w]") {
+		t.Errorf("expected oversize toast with summary and [w] hint, got %q", m.actionMessage)
+	}
+
+	// Success toast includes line count and summary
+	m.copySanitizedToClipboard("log", 3, components.SanitizeResult{
+		Text:          "ok\n<IP_1>\ndone",
+		TotalRedacted: 1,
+		Counts:        map[components.SanitizeCategory]int{components.CategoryIP: 1},
+	})
+	if !strings.Contains(m.actionMessage, "Copied 3 sanitized log line(s) (redacted: 1 IP)") {
+		t.Errorf("unexpected sanitized clipboard success toast: %q", m.actionMessage)
+	}
+}
+
+type failingClipWriter struct{}
+
+func (failingClipWriter) Write([]byte) (int, error) {
+	return 0, errors.New("clipboard io failure")
 }

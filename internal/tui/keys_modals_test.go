@@ -2240,3 +2240,78 @@ func decodeLastOSC52(t *testing.T, raw string) string {
 	}
 	return string(decoded)
 }
+
+func TestModalScrollAndSanitizedEmptyBranches(t *testing.T) {
+	t.Parallel()
+
+	// applyModalScrollKey bounds & home/end/default
+	if s, ok := applyModalScrollKey("up", 0, 30, 0); !ok || s != 0 {
+		t.Errorf("up at 0 expected (0, true), got (%d, %v)", s, ok)
+	}
+	if s, ok := applyModalScrollKey("home", 12, 30, 10); !ok || s != 0 {
+		t.Errorf("home expected (0, true), got (%d, %v)", s, ok)
+	}
+	if s, ok := applyModalScrollKey("end", 0, 30, 10); !ok || s != 20 {
+		t.Errorf("end expected (20, true), got (%d, %v)", s, ok)
+	}
+	if s, ok := applyModalScrollKey("down", 20, 30, 10); !ok || s != 20 {
+		t.Errorf("down at maxDown expected (20, true), got (%d, %v)", s, ok)
+	}
+	if _, ok := applyModalScrollKey("x", 5, 30, 10); ok {
+		t.Errorf("expected unhandled key to return ok=false")
+	}
+
+	// sanitizeExportTarget all-blank/ANSI fallback returns ""
+	if got := sanitizeExportTarget("", "   ", "\x1b[31m   \x1b[0m"); got != "" {
+		t.Errorf("expected empty fallback from sanitizeExportTarget, got %q", got)
+	}
+
+	// Empty logs modal copy/export feedback (filtered vs unfiltered)
+	m := newFastTestModel()
+	m.activeModal = ModalLogs
+	if got := m.filteredLogLines(); got != nil {
+		t.Errorf("expected nil filteredLogLines on empty logs, got %v", got)
+	}
+	res, cmd := m.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m = res.(Model)
+	if cmd != nil || m.actionMessage != "No logs to copy" {
+		t.Errorf("expected 'No logs to copy', got %q", m.actionMessage)
+	}
+	res, cmd = m.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}})
+	m = res.(Model)
+	if cmd != nil || m.actionMessage != "No logs to export" {
+		t.Errorf("expected 'No logs to export', got %q", m.actionMessage)
+	}
+
+	m.logsLines = []string{"INFO healthy"}
+	m.setLogsFilterQuery("FATAL")
+	res, _ = m.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m = res.(Model)
+	if m.actionMessage != "No matching logs to copy" {
+		t.Errorf("expected 'No matching logs to copy', got %q", m.actionMessage)
+	}
+	res, _ = m.handleLogsModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}})
+	m = res.(Model)
+	if m.actionMessage != "No matching logs to export" {
+		t.Errorf("expected 'No matching logs to export', got %q", m.actionMessage)
+	}
+
+	// Empty inspect modal copy/export feedback
+	m = newFastTestModel()
+	m.activeModal = ModalInspect
+	res, _ = m.handleInspectModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	m = res.(Model)
+	if m.actionMessage != "No target ID available to copy" {
+		t.Errorf("expected 'No target ID available to copy', got %q", m.actionMessage)
+	}
+	res, _ = m.handleInspectModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	m = res.(Model)
+	if m.actionMessage != "Nothing to copy" {
+		t.Errorf("expected 'Nothing to copy', got %q", m.actionMessage)
+	}
+	res, _ = m.handleInspectModalInput(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}})
+	m = res.(Model)
+	if m.actionMessage != "Nothing to export" {
+		t.Errorf("expected 'Nothing to export', got %q", m.actionMessage)
+	}
+}

@@ -449,3 +449,107 @@ func TestAnalyzePruneImpact(t *testing.T) {
 		t.Errorf("expected empty low-risk summary for invalid option, got %+v", invalid)
 	}
 }
+
+func TestDependencies_UsageFallbacksAndEmptyBatches(t *testing.T) {
+	t.Parallel()
+
+	// Empty batches return low-risk empty summaries
+	if s := AnalyzeImageBatchRemoval(nil, ResourceSnapshot{}); s.Risk != RiskLow || len(s.Notes) != 0 {
+		t.Errorf("expected empty image batch summary, got %+v", s)
+	}
+	if s := AnalyzeNetworkBatchRemoval(nil, ResourceSnapshot{}); s.Risk != RiskLow || len(s.Notes) != 0 {
+		t.Errorf("expected empty network batch summary, got %+v", s)
+	}
+	if s := AnalyzeVolumeBatchRemoval(nil, ResourceSnapshot{}); s.Risk != RiskLow || len(s.Notes) != 0 {
+		t.Errorf("expected empty volume batch summary, got %+v", s)
+	}
+
+	// Usage-only fallbacks when snapshot lists are empty
+	usageOnly := DockerDiskUsage{
+		Containers: DockerDiskItem{TotalCount: 4, ActiveCount: 1, Reclaimable: 0},
+		Images:     DockerDiskItem{TotalCount: 5, ActiveCount: 2, Reclaimable: 0},
+		Volumes:    DockerDiskItem{TotalCount: 3, ActiveCount: 1, Reclaimable: 0},
+		BuildCache: DockerDiskItem{Reclaimable: 4096},
+	}
+
+	p1 := AnalyzePruneImpact(1, usageOnly, ResourceSnapshot{})
+	if p1.StoppedCount != 3 || !strings.Contains(strings.Join(p1.Notes, "\n"), "Stopped containers to remove: 3") {
+		t.Errorf("expected usage-only stopped count=3, got %+v", p1)
+	}
+
+	p2 := AnalyzePruneImpact(2, usageOnly, ResourceSnapshot{})
+	if p2.Risk != RiskMedium || !strings.Contains(strings.Join(p2.Notes, "\n"), "Unused images reported by disk usage: 3") {
+		t.Errorf("expected usage-only unused images=3, got %+v", p2)
+	}
+
+	p3 := AnalyzePruneImpact(3, usageOnly, ResourceSnapshot{})
+	joined3 := strings.Join(p3.Notes, "\n")
+	if p3.Risk != RiskHigh || !strings.Contains(joined3, "Unused volumes to delete: 2") || !strings.Contains(joined3, "cannot be recovered") {
+		t.Errorf("expected usage-only unused volumes=2 and warning fallback, got %+v", p3)
+	}
+
+	p4 := AnalyzePruneImpact(4, usageOnly, ResourceSnapshot{})
+	joined4 := strings.Join(p4.Notes, "\n")
+	if !strings.Contains(joined4, "3 stopped container(s), 3 unused image(s), 2 unused volume(s)") || !strings.Contains(joined4, "4.0 KB") {
+		t.Errorf("expected usage-only prune-all counts and build cache size, got %+v", p4)
+	}
+
+	// Zero disk usage / empty snapshot paths
+	empty1 := AnalyzePruneImpact(1, DockerDiskUsage{}, ResourceSnapshot{})
+	if empty1.Risk != RiskLow || !strings.Contains(strings.Join(empty1.Notes, "\n"), "No stopped containers detected") {
+		t.Errorf("expected clean empty prune-containers summary, got %+v", empty1)
+	}
+	empty2 := AnalyzePruneImpact(2, DockerDiskUsage{}, ResourceSnapshot{})
+	if empty2.Risk != RiskLow || !strings.Contains(strings.Join(empty2.Notes, "\n"), "No dangling or unused images detected") {
+		t.Errorf("expected clean empty prune-images summary, got %+v", empty2)
+	}
+	empty3 := AnalyzePruneImpact(3, DockerDiskUsage{}, ResourceSnapshot{})
+	if empty3.Risk != RiskLow || !strings.Contains(strings.Join(empty3.Notes, "\n"), "No unused volumes detected") {
+		t.Errorf("expected clean empty prune-volumes summary, got %+v", empty3)
+	}
+}
+
+func TestDependencies_HelpersAndMatchingEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	// networkHasContainer via ConnectedContainers with IP suffix & volumeHasContainer via ContainerMounts/c.Mounts
+	c := ContainerItem{
+		ID:     "c1",
+		Name:   "worker",
+		Image:  "repo/app",
+		State:  "running",
+		Mounts: []string{"vol-by-mount:/data"},
+	}
+	net := DockerNetwork{
+		Name:                "custom-net",
+		ConnectedContainers: []string{"worker (172.20.0.5)"},
+	}
+	vol := DockerVolume{
+		Name:            "vol-by-mount",
+		ContainerMounts: []string{"worker:/data (rw)"},
+	}
+	snap := ResourceSnapshot{
+		Containers: []ContainerItem{c},
+		Networks:   []DockerNetwork{net},
+		Volumes:    []DockerVolume{vol},
+	}
+	impact := AnalyzeContainerImpact(c, snap, "stop")
+	joined := strings.Join(impact.Notes, "\n")
+	if !strings.Contains(joined, "Linked networks: custom-net") || !strings.Contains(joined, "Named volumes (vol-by-mount)") {
+		t.Errorf("expected matched network and volume in container impact, got:\n%s", joined)
+	}
+
+	// serviceUsesImage empty image & formatBoundedList fallback
+	if serviceUsesImage(SwarmService{}, DockerImage{ID: "img1"}) {
+		t.Errorf("expected false for empty service image")
+	}
+	if got := formatBoundedList(nil, 2); got != "" {
+		t.Errorf("expected empty string for empty bounded list, got %q", got)
+	}
+	if got := formatBoundedList([]string{"a", "b", "c", "d", "e"}, 0); !strings.Contains(got, "(+1 more)") {
+		t.Errorf("expected default MaxDependencyListItems cap when limit<=0, got %q", got)
+	}
+	if got := imageDisplayName(DockerImage{ID: "sha-short", Repository: "busybox", Tag: "<none>"}); got != "busybox" {
+		t.Errorf("expected repo without <none> tag, got %q", got)
+	}
+}

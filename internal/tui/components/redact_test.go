@@ -325,3 +325,98 @@ func FuzzSanitizeText(f *testing.F) {
 		}
 	})
 }
+
+func TestMaskSensitiveText_And_RedactURLCredentials_EdgeCases(t *testing.T) {
+	t.Parallel()
+
+	if got := MaskSensitiveText(""); got != "" {
+		t.Errorf("expected empty string preserved, got %q", got)
+	}
+
+	// Quoted inline KV and flag starting with dash should not treat next flag as secret value
+	in := `cmd --api-key="quoted_secret" --secret='single_secret' --token --help`
+	got := MaskSensitiveText(in)
+	for _, leak := range []string{"quoted_secret", "single_secret"} {
+		if strings.Contains(got, leak) {
+			t.Errorf("MaskSensitiveText leaked %q in %q", leak, got)
+		}
+	}
+	if !strings.Contains(got, `--api-key="******"`) || !strings.Contains(got, `--secret='******'`) || !strings.Contains(got, `--token --help`) {
+		t.Errorf("unexpected MaskSensitiveText formatting: %q", got)
+	}
+
+	// RedactURLCredentials edge cases: user-only URL and invalid URL fallback
+	if u := RedactURLCredentials("https://alice@example.com/repo"); u != "https://xxxxx@example.com/repo" {
+		t.Errorf("expected user-only URL redacted, got %q", u)
+	}
+	if u := RedactURLCredentials("plain text without url"); u != "plain text without url" {
+		t.Errorf("expected plain text untouched, got %q", u)
+	}
+}
+
+func TestSanitizeText_AdditionalModesAndUTF8Bounds(t *testing.T) {
+	t.Parallel()
+
+	// RedactSecrets=false + RedactUserPaths=true still redacts URL username and USER=
+	optsUsersOnly := SanitizeOptions{
+		Mode:            ModeIndexed,
+		RedactSecrets:   false,
+		RedactUserPaths: true,
+	}
+	res := SanitizeText("https://alice:keep_pass@example.com USER=bob /home/alice/cfg", optsUsersOnly)
+	if !strings.Contains(res.Text, "https://<USER_1>:keep_pass@example.com") ||
+		!strings.Contains(res.Text, "USER=<USER_2>") ||
+		!strings.Contains(res.Text, "/home/<USER_1>/cfg") {
+		t.Errorf("unexpected users-only sanitization: %q", res.Text)
+	}
+
+	// Strict mode user-only URL & CIDR IPv6 & Summary edge cases
+	strict := DefaultAISafeOptions()
+	strict.Mode = ModeStrict
+	strictRes := SanitizeText("https://tokonly@example.com [2001:db8::1]/64 10.1.2.3:8080", strict)
+	if strings.Contains(strictRes.Text, "tokonly") || strings.Contains(strictRes.Text, "2001:db8::1") || strings.Contains(strictRes.Text, "10.1.2.3") {
+		t.Errorf("strict mode leaked sensitive value in %q", strictRes.Text)
+	}
+	if !strings.Contains(strictRes.Text, "[***]/64") || !strings.Contains(strictRes.Text, "***:8080") {
+		t.Errorf("expected strict IP/CIDR markers in %q", strictRes.Text)
+	}
+
+	// Truncated with 0 redacted summary
+	truncZero := SanitizeResult{Truncated: true, Counts: map[SanitizeCategory]int{}}
+	if truncZero.Summary() != "no sensitive items found, truncated" {
+		t.Errorf("unexpected summary for zero-redacted truncated result: %q", truncZero.Summary())
+	}
+	singleCat := SanitizeResult{
+		TotalRedacted: 4,
+		Counts: map[SanitizeCategory]int{
+			CategorySecret:   1,
+			CategoryIP:       1,
+			CategoryUserPath: 1,
+			CategoryHost:     1,
+		},
+	}
+	if got := singleCat.Summary(); got != "redacted: 1 secret, 1 IP, 1 user path, 1 host" {
+		t.Errorf("unexpected singular summary: %q", got)
+	}
+
+	// UTF-8 boundary truncation must not split a multi-byte rune
+	utf8In := "ab🚀cd" // 🚀 is 4 bytes at indices 2..6
+	if cut := truncateUTF8(utf8In, 4); cut != "ab" {
+		t.Errorf("truncateUTF8 split multi-byte rune: got %q, want %q", cut, "ab")
+	}
+	if cut := truncateUTF8(utf8In, 0); cut != "" {
+		t.Errorf("truncateUTF8(0) = %q, want empty", cut)
+	}
+
+	// SanitizeJSON edge cases: blank, multi-object trailing data, empty sensitive string, non-string sensitive value
+	if blank := SanitizeJSON("   ", DefaultAISafeOptions()); blank.Text != "" || blank.TotalRedacted != 0 {
+		t.Errorf("expected empty SanitizeJSON result, got %+v", blank)
+	}
+	if multi := SanitizeJSON(`{"ip":"10.0.0.1"}{"extra":"10.0.0.2"}`, DefaultAISafeOptions()); !strings.Contains(multi.Text, "<IP_1>") || !strings.Contains(multi.Text, "<IP_2>") {
+		t.Errorf("expected trailing JSON fallback to SanitizeText, got %q", multi.Text)
+	}
+	jsonEdge := SanitizeJSON(`{"API_KEY":"","SECRET_PORT":12345,"PASS_ALREADY":"******"}`, DefaultAISafeOptions())
+	if !strings.Contains(jsonEdge.Text, `"API_KEY": ""`) || !strings.Contains(jsonEdge.Text, `"SECRET_PORT": "<SECRET_1>"`) || !strings.Contains(jsonEdge.Text, `"PASS_ALREADY": "******"`) {
+		t.Errorf("unexpected SanitizeJSON edge handling:\n%s", jsonEdge.Text)
+	}
+}

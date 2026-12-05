@@ -1,7 +1,9 @@
 package monitor_test
 
 import (
+	"context"
 	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/AndreyJVM/container-ctl/internal/monitor"
@@ -151,10 +153,49 @@ func TestInspectAndCustomSocketFacade(t *testing.T) {
 		}
 		return "", exec.ErrNotFound
 	})()
+	var lxcCalls []string
+	defer monitor.SetLxcCommandRunnerForTesting(func(_ context.Context, name string, args ...string) ([]byte, []byte, error) {
+		lxcCalls = append(lxcCalls, name+" "+strings.Join(args, " "))
+		if len(args) > 0 && args[0] == "list" {
+			return []byte(`[{"name":"web1","status":"Running","type":"container","state":{"status":"Running","pid":42}}]`), nil, nil
+		}
+		if len(args) > 0 && args[0] == "info" {
+			return []byte("Name: web1\nStatus: RUNNING"), nil, nil
+		}
+		return nil, nil, nil
+	})()
+
 	if monitor.DetectLxcBackend() != monitor.LxcBackendIncus || !monitor.IsLxcAvailable() {
 		t.Errorf("expected LXC incus backend available via facade")
 	}
 	if monitor.LxcAttachCommand("web1") != "incus exec web1 -- sh" {
 		t.Errorf("unexpected LxcAttachCommand output: %q", monitor.LxcAttachCommand("web1"))
+	}
+	lxcSummary := monitor.GetLxcSummary()
+	if !lxcSummary.Available || lxcSummary.RunningContainers != 1 || len(lxcSummary.Containers) != 1 {
+		t.Errorf("unexpected GetLxcSummary facade result: %+v", lxcSummary)
+	}
+	if info, err := monitor.GetLxcContainerInfo("web1"); err != nil || !strings.Contains(info, "Name: web1") {
+		t.Errorf("unexpected GetLxcContainerInfo facade result: %q %v", info, err)
+	}
+	if err := monitor.StartLxcContainer("web1"); err != nil {
+		t.Errorf("StartLxcContainer error: %v", err)
+	}
+	if err := monitor.StopLxcContainer("web1"); err != nil {
+		t.Errorf("StopLxcContainer error: %v", err)
+	}
+	if err := monitor.RestartLxcContainer("web1"); err != nil {
+		t.Errorf("RestartLxcContainer error: %v", err)
+	}
+	if len(lxcCalls) != 5 {
+		t.Errorf("expected 5 LXC facade calls, got %v", lxcCalls)
+	}
+
+	// Verify Compose command runner facade hook
+	defer monitor.SetComposeCommandRunnerForTesting(func(_ context.Context, args ...string) ([]byte, error) {
+		return []byte("compose-ok"), nil
+	})()
+	if err := monitor.StartComposeProject("proj", []monitor.ContainerItem{{ID: "c1", ComposeProject: "proj"}}); err != nil {
+		t.Errorf("StartComposeProject with mock runner error: %v", err)
 	}
 }

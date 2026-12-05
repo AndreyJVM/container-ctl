@@ -535,3 +535,43 @@ func TestRenderInspectWithSize_ResizeAndWideANSI(t *testing.T) {
 		t.Errorf("expected action hint line even when all inspect lines fit, got:\n%s", fewView)
 	}
 }
+
+func TestRenderInspectLines_And_LxcStateVariants(t *testing.T) {
+	t.Parallel()
+
+	// RenderInspectLines directly with default scroll and explicit scroll
+	longLines := make([]string, 25)
+	for i := range longLines {
+		longLines[i] = "inspect row"
+	}
+	v0 := RenderInspectLines("CUSTOM INSPECT", longLines)
+	if !strings.Contains(v0, "CUSTOM INSPECT") || !strings.Contains(v0, "[Lines 1-") {
+		t.Errorf("unexpected RenderInspectLines(0) output:\n%s", v0)
+	}
+	vScrolled := RenderInspectLines("CUSTOM INSPECT", longLines, 4)
+	if !strings.Contains(vScrolled, "[Lines 5-") {
+		t.Errorf("unexpected RenderInspectLines(4) output:\n%s", vScrolled)
+	}
+
+	// BuildLxcInspectLines with empty Backend/Type and different states
+	for _, state := range []string{"frozen", "stopping", "starting", "error", "stopped"} {
+		lines := BuildLxcInspectLines(monitor.LxcContainer{
+			Name:  "ct-" + state,
+			State: state,
+			IPv6:  "fd00::1",
+			Image: "alpine/3.20",
+		}, "")
+		joined := strings.Join(lines, "\n")
+		if !strings.Contains(joined, "Backend:") || !strings.Contains(joined, "lxc") || !strings.Contains(joined, "container") || !strings.Contains(joined, state) {
+			t.Errorf("unexpected BuildLxcInspectLines output for state %q:\n%s", state, joined)
+		}
+	}
+
+	// maskKeyValueDisplay empty sensitive value and MaskEnvVar embedded PASSWORD=
+	if got := maskKeyValueDisplay("API_TOKEN", ""); got != "" {
+		t.Errorf("expected empty sensitive value preserved, got %q", got)
+	}
+	if got := MaskEnvVar("CONN_STR=host=db;PASSWORD=inline_secret"); got != "CONN_STR=******" {
+		t.Errorf("expected MaskEnvVar PASSWORD= to mask entire connection string, got %q", got)
+	}
+}

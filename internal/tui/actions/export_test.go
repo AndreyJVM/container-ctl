@@ -99,3 +99,84 @@ func TestExportSanitizedCmd(t *testing.T) {
 		t.Errorf("unexpected summary: %q", msg.Summary)
 	}
 }
+
+func TestResolveExportDir_HomeAndFallback(t *testing.T) {
+	homeDir := t.TempDir()
+	t.Setenv("HOME", homeDir)
+
+	t.Run("unset XDG_STATE_HOME falls back to HOME/.local/state/container-ctl/exports", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", "")
+		got, err := ResolveExportDir()
+		if err != nil {
+			t.Fatalf("ResolveExportDir failed: %v", err)
+		}
+		want := filepath.Join(homeDir, ".local", "state", "container-ctl", "exports")
+		if got != want {
+			t.Errorf("ResolveExportDir() = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("relative or control-char XDG_STATE_HOME falls back to HOME", func(t *testing.T) {
+		for _, badXDG := range []string{"relative/state", "/tmp/bad\npath"} {
+			t.Setenv("XDG_STATE_HOME", badXDG)
+			got, err := ResolveExportDir()
+			if err != nil {
+				t.Fatalf("ResolveExportDir(%q) failed: %v", badXDG, err)
+			}
+			want := filepath.Join(homeDir, ".local", "state", "container-ctl", "exports")
+			if got != want {
+				t.Errorf("ResolveExportDir() with %q = %q, want %q", badXDG, got, want)
+			}
+		}
+	})
+
+	t.Run("invalid HOME falls back to local container-ctl-exports", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", "")
+		t.Setenv("HOME", "relative-home")
+		got, err := ResolveExportDir()
+		if err != nil {
+			t.Fatalf("ResolveExportDir failed: %v", err)
+		}
+		if got != "container-ctl-exports" {
+			t.Errorf("ResolveExportDir() = %q, want %q", got, "container-ctl-exports")
+		}
+	})
+}
+
+func TestWriteSanitizedExport_DirFailureAndSlugEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	// File existing where export directory is expected fails cleanly
+	fileAsDir := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(fileAsDir, []byte("x"), 0o600); err != nil {
+		t.Fatalf("setup file failed: %v", err)
+	}
+	if _, err := WriteSanitizedExport(fileAsDir, "app", "logs", "payload", ""); err == nil {
+		t.Errorf("expected error when export directory path is an existing file")
+	}
+
+	// sanitizeFileSlug edge cases
+	if got := sanitizeFileSlug("...", "fallback", 24); got != "fallback" {
+		t.Errorf("sanitizeFileSlug dots = %q, want fallback", got)
+	}
+	if got := sanitizeFileSlug("///", "fallback", 24); got != "fallback" {
+		t.Errorf("sanitizeFileSlug punctuation = %q, want fallback", got)
+	}
+	if got := sanitizeFileSlug("..app..name/with/slashes", "fallback", 10); got != "app..name" {
+		t.Errorf("sanitizeFileSlug leading dots + maxLen = %q, want %q", got, "app..name")
+	}
+
+	// Empty target falls back to safeTarget and strips newlines in header
+	dir := filepath.Join(t.TempDir(), "exports")
+	p, err := WriteSanitizedExport(dir, "line1\nline2\r", "", "ok", "")
+	if err != nil {
+		t.Fatalf("WriteSanitizedExport failed: %v", err)
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatalf("read exported file: %v", err)
+	}
+	if !strings.Contains(string(raw), "# Kind: export\n# Target: line1 line2\n") {
+		t.Errorf("expected sanitized header target/kind in:\n%s", string(raw))
+	}
+}
