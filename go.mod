@@ -4,10 +4,10 @@ go 1.27.4
 
 require (
 	github.com/aymanbagabas/go-osc52/v2 v2.0.1
-	github.com/charmbracelet/bubbletea v1.3.10
-	github.com/charmbracelet/lipgloss v1.1.0
+	github.com/charmbracelet/bubbletea v1.3.11
+	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/charmbracelet/x/term v0.2.2
-	github.com/charmbracelet/x/vt v0.1.0
+	github.com/charmbracelet/x/vt v0.1.1
 	github.com/charmbracelet/x/xpty v0.1.4
 	github.com/creack/pty v1.1.24
 	gopkg.in/yaml.v3 v3.0.1
