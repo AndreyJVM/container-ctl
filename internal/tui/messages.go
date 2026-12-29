@@ -53,6 +53,7 @@ type exportResultMsg = actions.ExportResultMsg
 
 // logsFetchedMsg is dispatched asynchronously when container or service logs are retrieved.
 type logsFetchedMsg struct {
+	generation uint64
 	targetName string
 	targetID   string
 	lines      []string
@@ -67,6 +68,7 @@ func NewLogsFetchedMsg(name, id string, lines []string, err error, refresh bool)
 
 // inspectFetchedMsg is dispatched asynchronously when container, network, or volume details are retrieved.
 type inspectFetchedMsg struct {
+	generation  uint64
 	targetID    string
 	detail      monitor.ContainerDetail
 	customTitle string

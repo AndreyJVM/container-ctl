@@ -34,9 +34,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case logsFetchedMsg:
+		if msg.generation != 0 && msg.generation != m.modalGeneration {
+			return m, nil
+		}
+		if msg.refresh && (m.activeModal != ModalLogs || msg.targetID != m.logsTargetID || msg.targetName != m.logsTargetName) {
+			return m, nil
+		}
 		return m.handleLogsFetched(msg)
 
 	case inspectFetchedMsg:
+		if msg.generation != 0 && msg.generation != m.modalGeneration {
+			return m, nil
+		}
 		return m.handleInspectFetched(msg)
 
 	case diskUsageFetchedMsg:
@@ -44,6 +53,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case actions.DataFetchedMsg:
 		m.applyActionsData(msg)
+		if msg.Sequence != 0 && m.poll != nil && m.poll.finish(msg.Sequence) {
+			return m, m.requestRefresh()
+		}
 		return m, nil
 
 	case tea.WindowSizeMsg:
@@ -72,6 +84,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
+		if m.activeModal == ModalNone {
+			m.modalGeneration++
+		}
 		if m.embeddedShell != nil && m.shellFocused {
 			return m.handleEmbeddedShellKey(msg)
 		}
@@ -110,7 +125,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tickMsg:
 		return m, tea.Batch(
 			tickCmd(m.refreshInterval),
-			m.FetchDataCmd(),
+			m.requestRefresh(),
 		)
 	}
 	return m, nil
@@ -131,7 +146,7 @@ func (m Model) handleExecFinished(msg execFinishedMsg) (tea.Model, tea.Cmd) {
 	} else {
 		m.showToast(fmt.Sprintf("Shell session in %s ended", msg.containerName))
 	}
-	return m, m.FetchDataCmd()
+	return m, m.requestRefresh()
 }
 
 func (m *Model) handleActionResult(err error, message string, refresh bool) (tea.Model, tea.Cmd) {
@@ -141,7 +156,7 @@ func (m *Model) handleActionResult(err error, message string, refresh bool) (tea
 		m.showToast(message)
 	}
 	if refresh {
-		return *m, m.FetchDataCmd()
+		return *m, m.requestRefresh()
 	}
 	return *m, nil
 }

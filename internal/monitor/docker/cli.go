@@ -11,7 +11,7 @@ import (
 
 func parseCLIPsOutput(output string) []ContainerItem {
 	var containers []ContainerItem
-	lines := strings.Split(strings.TrimSpace(output), "\n")
+	lines := strings.Split(strings.Trim(output, "\r\n"), "\n")
 	for _, line := range lines {
 		if strings.TrimSpace(line) == "" {
 			continue

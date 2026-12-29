@@ -1032,23 +1032,23 @@ func TestModel_WithShowLxc_And_LxcFetchInclusion(t *testing.T) {
 		t.Errorf("expected WithShowLxc(true) to enable LXC visibility")
 	}
 
-	if shouldIncludeLxcFetch(nil) {
+	if shouldProbe(nil, module.IDLxc) {
 		t.Errorf("expected false for nil registry")
 	}
 	regNoLxc := module.NewRegistry()
 	regNoLxc.Register(module.ContainersModule)
-	if shouldIncludeLxcFetch(regNoLxc) {
+	if shouldProbe(regNoLxc, module.IDLxc) {
 		t.Errorf("expected false when LXC module is not registered")
 	}
 
 	regWithLxc := module.NewRegistry()
 	regWithLxc.Register(module.LxcModule)
-	if !shouldIncludeLxcFetch(regWithLxc) {
+	if !shouldProbe(regWithLxc, module.IDLxc) {
 		t.Errorf("expected true when LXC module is registered and enabled by default")
 	}
 	disabled := false
 	regWithLxc.SetModuleConfig(module.IDLxc, module.Config{Enabled: &disabled})
-	if shouldIncludeLxcFetch(regWithLxc) {
+	if shouldProbe(regWithLxc, module.IDLxc) {
 		t.Errorf("expected false when LXC module is disabled in config")
 	}
 }

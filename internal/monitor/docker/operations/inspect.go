@@ -56,6 +56,8 @@ type socketInspectData struct {
 	} `json:"Mounts"`
 }
 
+type inspectHTTPError struct{ error }
+
 func getContainerDetailViaSocket(sockPath, containerID string) (types.ContainerDetail, error) {
 	var detail types.ContainerDetail
 	detail.ID = containerID
@@ -76,7 +78,7 @@ func getContainerDetailViaSocket(sockPath, containerID string) (types.ContainerD
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return detail, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
+		return detail, inspectHTTPError{engine.ReadHTTPError(resp)}
 	}
 
 	body, err := engine.ReadLimited(resp.Body, engine.MaxAPIResponseBytes)
@@ -276,6 +278,8 @@ func GetContainerDetail(containerID string) (types.ContainerDetail, error) {
 	if sockPath != "" {
 		if d, err := getContainerDetailViaSocket(sockPath, containerID); err == nil {
 			return d, nil
+		} else if _, ok := err.(inspectHTTPError); ok {
+			return detail, fmt.Errorf("inspect %s: %w", containerID, err)
 		}
 	}
 

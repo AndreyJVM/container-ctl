@@ -53,7 +53,7 @@ func TestGetContainerLogs_SocketAndCLI(t *testing.T) {
 		engine.DockerSocketFinder = func() string { return "/tmp/mock.sock" }
 		engine.SocketClientFactory = func(_ string) *http.Client {
 			return newMockHTTPClient(func(_ *http.Request) (*http.Response, error) {
-				return mockStringResponse(http.StatusInternalServerError, "socket error"), nil
+				return nil, errors.New("socket unavailable")
 			})
 		}
 		engine.DockerCLIRunner = func(_ context.Context, args ...string) ([]byte, error) {

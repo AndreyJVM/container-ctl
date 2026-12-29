@@ -193,6 +193,13 @@ func TestGetComposeProjectLogs(t *testing.T) {
 	})
 
 	t.Run("fallback with empty logs message", func(t *testing.T) {
+		restore := SetComposeCommandRunnerForTesting(func(context.Context, ...string) ([]byte, error) { return nil, exec.ErrNotFound })
+		defer restore()
+		oldF, oldC := docker.DockerSocketFinder, docker.DockerCLIRunner
+		defer func() { docker.DockerSocketFinder, docker.DockerCLIRunner = oldF, oldC }()
+		docker.DockerSocketFinder = func() string { return "" }
+		docker.DockerCLIRunner = func(context.Context, ...string) ([]byte, error) { return nil, nil }
+
 		containers := []docker.ContainerItem{
 			{
 				ID:             "mock-invalid-cid-1",
@@ -211,6 +218,13 @@ func TestGetComposeProjectLogs(t *testing.T) {
 	})
 
 	t.Run("many containers per-container tail clamp", func(t *testing.T) {
+		restore := SetComposeCommandRunnerForTesting(func(context.Context, ...string) ([]byte, error) { return nil, exec.ErrNotFound })
+		defer restore()
+		oldF, oldC := docker.DockerSocketFinder, docker.DockerCLIRunner
+		defer func() { docker.DockerSocketFinder, docker.DockerCLIRunner = oldF, oldC }()
+		docker.DockerSocketFinder = func() string { return "" }
+		docker.DockerCLIRunner = func(context.Context, ...string) ([]byte, error) { return nil, nil }
+
 		var containers []docker.ContainerItem
 		for i := 0; i < 10; i++ {
 			containers = append(containers, docker.ContainerItem{
@@ -260,7 +274,7 @@ func TestRestartComposeProject(t *testing.T) {
 	t.Run("fallback restarts invalid containers with error aggregation", func(t *testing.T) {
 		oldRunner := composeCommandRunner
 		composeCommandRunner = func(_ context.Context, _ ...string) ([]byte, error) {
-			return nil, errors.New("compose cli unavailable")
+			return nil, exec.ErrNotFound
 		}
 		defer func() { composeCommandRunner = oldRunner }()
 
@@ -309,7 +323,7 @@ func TestStopComposeProject(t *testing.T) {
 	t.Run("fallback stops invalid containers with error aggregation", func(t *testing.T) {
 		oldRunner := composeCommandRunner
 		composeCommandRunner = func(_ context.Context, _ ...string) ([]byte, error) {
-			return nil, errors.New("compose cli unavailable")
+			return nil, exec.ErrNotFound
 		}
 		defer func() { composeCommandRunner = oldRunner }()
 
@@ -358,7 +372,7 @@ func TestStartComposeProject(t *testing.T) {
 	t.Run("fallback starts invalid containers with error aggregation", func(t *testing.T) {
 		oldRunner := composeCommandRunner
 		composeCommandRunner = func(_ context.Context, _ ...string) ([]byte, error) {
-			return nil, errors.New("compose cli unavailable")
+			return nil, exec.ErrNotFound
 		}
 		defer func() { composeCommandRunner = oldRunner }()
 
@@ -404,10 +418,10 @@ func TestDownComposeProject(t *testing.T) {
 		}
 	})
 
-	t.Run("fallback down invalid containers with error aggregation", func(t *testing.T) {
+	t.Run("down requires Compose", func(t *testing.T) {
 		oldRunner := composeCommandRunner
 		composeCommandRunner = func(_ context.Context, _ ...string) ([]byte, error) {
-			return nil, errors.New("compose cli unavailable")
+			return nil, exec.ErrNotFound
 		}
 		defer func() { composeCommandRunner = oldRunner }()
 
@@ -423,8 +437,8 @@ func TestDownComposeProject(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected error when downing non-existent container ID, got nil")
 		}
-		if !strings.Contains(err.Error(), "down errors") {
-			t.Errorf("expected down errors in error message, got: %v", err)
+		if !errors.Is(err, exec.ErrNotFound) {
+			t.Errorf("expected missing Compose error, got: %v", err)
 		}
 	})
 }
@@ -432,7 +446,7 @@ func TestDownComposeProject(t *testing.T) {
 func TestExecuteComposeProjectAction_FallbackSuccess(t *testing.T) {
 	oldRunner := composeCommandRunner
 	composeCommandRunner = func(_ context.Context, _ ...string) ([]byte, error) {
-		return nil, errors.New("compose cli unavailable")
+		return nil, exec.ErrNotFound
 	}
 	defer func() { composeCommandRunner = oldRunner }()
 
@@ -465,7 +479,7 @@ func TestExecuteComposeProjectAction_FallbackSuccess(t *testing.T) {
 func TestExecuteComposeProjectAction_CustomActionTitle(t *testing.T) {
 	oldRunner := composeCommandRunner
 	composeCommandRunner = func(_ context.Context, _ ...string) ([]byte, error) {
-		return nil, errors.New("compose cli unavailable")
+		return nil, exec.ErrNotFound
 	}
 	defer func() { composeCommandRunner = oldRunner }()
 

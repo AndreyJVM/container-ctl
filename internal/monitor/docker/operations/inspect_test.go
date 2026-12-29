@@ -190,22 +190,15 @@ func TestGetContainerDetail_Socket_Errors(t *testing.T) {
 		}
 	})
 
-	t.Run("non-200 status code falls back to CLI", func(t *testing.T) {
-		engine.SocketClientFactory = func(_ string) *http.Client {
-			return newMockHTTPClient(func(_ *http.Request) (*http.Response, error) {
+	t.Run("preserve explicit HTTP status", func(t *testing.T) {
+		engine.SocketClientFactory = func(string) *http.Client {
+			return newMockHTTPClient(func(*http.Request) (*http.Response, error) {
 				return mockStringResponse(http.StatusNotFound, "no such container"), nil
 			})
 		}
-		engine.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
-			return []byte(`[{"Name":"/fallback-app-404","State":{"Status":"running"}}]`), nil
-		}
-
-		detail, err := GetContainerDetail("c-404")
-		if err != nil {
-			t.Fatalf("expected CLI fallback on 404, got: %v", err)
-		}
-		if detail.Name != "fallback-app-404" {
-			t.Errorf("expected fallback-app-404, got: %s", detail.Name)
+		engine.DockerCLIRunner = func(context.Context, ...string) ([]byte, error) { t.Fatal("unexpected CLI retry"); return nil, nil }
+		if _, err := GetContainerDetail("c-404"); err == nil || !strings.Contains(err.Error(), "404") {
+			t.Fatalf("expected HTTP 404, got %v", err)
 		}
 	})
 

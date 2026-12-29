@@ -29,6 +29,7 @@ type FinishedMsg struct {
 
 // DataFetchedMsg delivers freshly gathered metrics and container lists across all domains.
 type DataFetchedMsg struct {
+	Sequence   uint64
 	DockerInfo monitor.DockerSummary
 	Images     []monitor.DockerImage
 	Compose    []monitor.ComposeProject

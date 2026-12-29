@@ -327,10 +327,14 @@ func listClassicContainers() ([]Container, bool, error) {
 				sem <- struct{}{}
 				defer func() { <-sem }()
 
-				infoCtx, infoCancel := context.WithTimeout(context.Background(), InfoItemTimeout)
+				infoCtx, infoCancel := context.WithTimeout(ctx, InfoItemTimeout)
 				defer infoCancel()
 
-				infoOut, _, infoErr := runCommand(infoCtx, "lxc-info", "-n", name)
+				var infoOut []byte
+				infoErr := infoCtx.Err()
+				if infoErr == nil {
+					infoOut, _, infoErr = runCommand(infoCtx, "lxc-info", "-n", name)
+				}
 				if infoErr != nil || len(infoOut) == 0 {
 					containers[idx] = Container{
 						Name:    name,

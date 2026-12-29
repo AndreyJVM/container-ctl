@@ -46,12 +46,12 @@ func RenderVolumes(ctx VolumesContext) string {
 	}
 	s.WriteString(summaryLine + "\n\n")
 
+	s.WriteString(renderSearchBanner(ctx.IsFiltering, ctx.FilterQuery, len(ctx.Volumes), ctx.TotalVolumesCount))
+
 	if ctx.Error != "" {
 		s.WriteString("  " + theme.YellowStyle.Render(fmt.Sprintf("Docker volumes are unavailable: %s", ctx.Error)) + "\n")
 		return s.String()
 	}
-
-	s.WriteString(renderSearchBanner(ctx.IsFiltering, ctx.FilterQuery, len(ctx.Volumes), ctx.TotalVolumesCount))
 
 	if len(ctx.Volumes) == 0 {
 		if ctx.FilterQuery != "" {

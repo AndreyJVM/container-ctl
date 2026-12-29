@@ -18,7 +18,7 @@ const (
 	logsTimeout      = 10 * time.Second
 )
 
-func getContainerLogsViaSocket(sockPath, containerID string, tailLines int) (string, bool) {
+func getContainerLogsViaSocket(sockPath, containerID string, tailLines int) (string, bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), logsTimeout)
 	defer cancel()
 
@@ -26,17 +26,17 @@ func getContainerLogsViaSocket(sockPath, containerID string, tailLines int) (str
 	endpoint := fmt.Sprintf("http://localhost/containers/%s/logs?stdout=1&stderr=1&tail=%d", url.PathEscape(containerID), tailLines)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return "", false
+		return "", false, nil
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", false
+		return "", false, nil
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", false
+		return "", true, fmt.Errorf("logs for %s: %w", containerID, engine.ReadHTTPError(resp))
 	}
-	return DemuxDockerLogs(resp.Body), true
+	return DemuxDockerLogs(resp.Body), true, nil
 }
 
 // GetContainerLogs reads the latest log lines from a container.
@@ -49,8 +49,8 @@ func GetContainerLogs(containerID string, tailLines int) (string, error) {
 	}
 
 	if sockPath := engine.DockerSocketFinder(); sockPath != "" {
-		if logs, ok := getContainerLogsViaSocket(sockPath, containerID, tailLines); ok {
-			return logs, nil
+		if logs, ok, err := getContainerLogsViaSocket(sockPath, containerID, tailLines); ok {
+			return logs, err
 		}
 	}
 

@@ -3,6 +3,7 @@ package compose
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"slices"
@@ -257,7 +258,10 @@ func runComposeCommand(ctx context.Context, args ...string) ([]byte, error) {
 		if cErr == nil {
 			return out, nil
 		}
-		// If 'docker compose' returned an error and parent context is still valid, fallback to standalone 'docker-compose'
+		// Only retry reads. A failed lifecycle command may already have affected services.
+		if op != "compose logs" {
+			return out, docker.FormatCLIError(op, project, out, cErr)
+		}
 		if ctx.Err() == nil {
 			if _, dcErr := docker.ExecLookPath("docker-compose"); dcErr == nil {
 				fbCtx, fbCancel := context.WithTimeout(context.Background(), composeFallbackTimeout(args))
@@ -323,52 +327,62 @@ func GetComposeProjectLogs(projectName string, containers []docker.ContainerItem
 		err  error
 	}
 
-	entries := make([]containerLogEntry, len(projectContainers))
-	var wg sync.WaitGroup
-	for i, c := range projectContainers {
-		wg.Add(1)
-		go func(idx int, cnt docker.ContainerItem) {
-			defer wg.Done()
-			logs, lErr := docker.GetContainerLogs(cnt.ID, perContainerTail)
-			entries[idx] = containerLogEntry{
-				name: cnt.Name,
-				logs: logs,
-				err:  lErr,
-			}
-		}(i, c)
-	}
-	wg.Wait()
-
+	// Keep only one small ordered batch in memory, regardless of project size.
 	var sb strings.Builder
+	var firstErr error
+	failed := 0
 	truncated := false
-	for _, entry := range entries {
-		if entry.err != nil || strings.TrimSpace(entry.logs) == "" {
-			continue
+batches:
+	for group := range slices.Chunk(projectContainers, composeConcurrency) {
+		entries := make([]containerLogEntry, len(group))
+		var wg sync.WaitGroup
+		for i, c := range group {
+			wg.Go(func() {
+				logs, e := docker.GetContainerLogs(c.ID, perContainerTail)
+				entries[i] = containerLogEntry{c.Name, logs, e}
+			})
 		}
-		for _, line := range strings.Split(strings.TrimSpace(entry.logs), "\n") {
-			lineLen := len(entry.name) + len(" | ") + len(line) + 1
-			if int64(sb.Len()+lineLen) > docker.MaxLogReadBytes {
-				truncated = true
-				break
+		wg.Wait()
+		for _, entry := range entries {
+			if entry.err != nil {
+				failed++
+				if firstErr == nil {
+					firstErr = fmt.Errorf("%s: %w", entry.name, entry.err)
+				}
+				continue
 			}
-			sb.WriteString(entry.name)
-			sb.WriteString(" | ")
-			sb.WriteString(line)
-			sb.WriteByte('\n')
-		}
-		if truncated {
-			break
+			text := strings.TrimSpace(entry.logs)
+			if text == "" {
+				continue
+			}
+			for line := range strings.SplitSeq(text, "\n") {
+				if int64(sb.Len()+len(entry.name)+len(line)+4) > docker.MaxLogReadBytes {
+					truncated = true
+					break batches
+				}
+				sb.WriteString(entry.name)
+				sb.WriteString(" | ")
+				sb.WriteString(line)
+				sb.WriteByte('\n')
+			}
 		}
 	}
-
-	if sb.Len() == 0 {
-		return emptyProjectLogsNotice, nil
+	if failed == len(projectContainers) {
+		return "", fmt.Errorf("logs unavailable for %s (%d sources): %w", projectName, failed, firstErr)
 	}
 	if truncated {
 		sb.WriteString(strings.TrimPrefix(logTruncationNotice, "\n"))
 	}
+	if failed > 0 {
+		fmt.Fprintf(&sb, "\n[logs unavailable from %d source(s)]", failed)
+	}
+	if sb.Len() == 0 {
+		return emptyProjectLogsNotice, nil
+	}
 	return sb.String(), nil
 }
+
+const composeConcurrency = 4
 
 // executeComposeProjectAction executes a project-level lifecycle action via CLI with fallback to per-container handler.
 func executeComposeProjectAction(projectName, actionName string, containers []docker.ContainerItem, fallbackFn func(id string) error) error {
@@ -381,8 +395,12 @@ func executeComposeProjectAction(projectName, actionName string, containers []do
 	// 1. Attempt via Docker Compose CLI
 	ctx, cancel := context.WithTimeout(context.Background(), composeRestartTimeout)
 	defer cancel()
-	if _, err := runCompose(ctx, "-p", projectName, actionName); err == nil {
-		return nil
+	_, err := runCompose(ctx, "-p", projectName, actionName)
+	if err == nil || !errors.Is(err, exec.ErrNotFound) {
+		return err
+	}
+	if actionName == ActionDown {
+		return fmt.Errorf("compose down requires Compose to remove project networks: %w", err)
 	}
 
 	// 2. Fallback: execute action concurrently for each container in the project
@@ -391,10 +409,13 @@ func executeComposeProjectAction(projectName, actionName string, containers []do
 		mu   sync.Mutex
 		errs []string
 	)
+	slots := make(chan struct{}, composeConcurrency)
 	for _, c := range projectContainers {
+		slots <- struct{}{}
 		wg.Add(1)
 		go func(cnt docker.ContainerItem) {
 			defer wg.Done()
+			defer func() { <-slots }()
 			if err := fallbackFn(cnt.ID); err != nil {
 				mu.Lock()
 				errs = append(errs, fmt.Sprintf("%s: %v", cnt.Name, err))
@@ -439,11 +460,7 @@ func StartComposeProject(projectName string, containers []docker.ContainerItem) 
 	return executeComposeProjectAction(projectName, ActionStart, containers, docker.StartContainer)
 }
 
-// DownComposeProject tears down a Compose project (docker compose down),
-// with a concurrent fallback to stop and remove each container.
+// DownComposeProject requires Compose for complete network and container teardown.
 func DownComposeProject(projectName string, containers []docker.ContainerItem) error {
-	return executeComposeProjectAction(projectName, ActionDown, containers, func(id string) error {
-		_ = docker.StopContainer(id)
-		return docker.RemoveContainer(id)
-	})
+	return executeComposeProjectAction(projectName, ActionDown, containers, nil)
 }

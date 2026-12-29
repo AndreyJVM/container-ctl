@@ -82,6 +82,8 @@ func RenderImages(ctx ImagesContext) string {
 	}
 	s.WriteString(headerLine + "\n\n")
 
+	s.WriteString(renderSearchBanner(ctx.IsFiltering, ctx.FilterQuery, len(ctx.Images), ctx.TotalImagesCount))
+
 	if ctx.Error != "" {
 		s.WriteString("  " + theme.YellowStyle.Render(fmt.Sprintf("Docker images are unavailable: %s", ctx.Error)) + "\n")
 		return s.String()
@@ -90,8 +92,6 @@ func RenderImages(ctx ImagesContext) string {
 	if ctx.OnlyUnused {
 		s.WriteString("  " + theme.ActiveTabStyle.Render("[Filter: Unused Images Only — press 'u' or 'Esc' to show all]") + "\n\n")
 	}
-
-	s.WriteString(renderSearchBanner(ctx.IsFiltering, ctx.FilterQuery, len(ctx.Images), ctx.TotalImagesCount))
 
 	if len(ctx.Images) == 0 {
 		if ctx.OnlyUnused {

@@ -65,7 +65,7 @@ func (m Model) handleMainKeys(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	case "r", "R":
 		m.showToast("Refreshing data...")
-		return m, m.FetchDataCmd()
+		return m, m.requestRefresh()
 
 	// Container sorting on the Docker tab.
 	case "o", "O":

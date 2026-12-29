@@ -1,6 +1,8 @@
 package e2e
 
 import (
+	"context"
+	"github.com/AndreyJVM/container-ctl/internal/monitor/compose"
 	"testing"
 	"time"
 
@@ -137,7 +139,9 @@ func TestE2E_ComposeDeepNavigationAndFilter(t *testing.T) {
 }
 
 func TestE2E_ComposeLifecycleActionsAndModals(t *testing.T) {
-	t.Parallel()
+	defer compose.SetComposeCommandRunnerForTesting(func(context.Context, ...string) ([]byte, error) {
+		return []byte("monitoring-tools | ready"), nil
+	})()
 	m := createMultiComposeModel()
 	assertTab(t, m, tui.TabCompose)
 

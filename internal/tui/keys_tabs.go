@@ -67,7 +67,7 @@ func (m Model) handleDockerInspect() (Model, tea.Cmd) {
 	if m.cursorIdx >= 0 && m.cursorIdx < len(containers) {
 		c := containers[m.cursorIdx]
 		m.showToast(fmt.Sprintf("Inspecting %s...", c.Name))
-		return m, fetchContainerInspectCmd(c.ID)
+		return m.requestModal(fetchContainerInspectCmd(c.ID))
 	}
 	return m, nil
 }
@@ -77,7 +77,7 @@ func (m Model) handleDockerLogs() (Model, tea.Cmd) {
 	if m.cursorIdx >= 0 && m.cursorIdx < len(containers) {
 		c := containers[m.cursorIdx]
 		m.showToast(fmt.Sprintf("Loading logs for %s...", c.Name))
-		return m, fetchContainerLogsCmd(c.ID, c.Name, 120, false)
+		return m.requestModal(fetchContainerLogsCmd(c.ID, c.Name, 120, false))
 	}
 	return m, nil
 }
@@ -248,7 +248,7 @@ func (m Model) handleComposeLogs() (Model, tea.Cmd) {
 	if m.composeCursorIdx >= 0 && m.composeCursorIdx < len(compose) {
 		proj := compose[m.composeCursorIdx]
 		m.showToast(fmt.Sprintf("Loading logs for %s...", proj.Name))
-		return m, fetchComposeLogsCmd(proj.Name, m.dockerInfo.Containers, 150, false)
+		return m.requestModal(fetchComposeLogsCmd(proj.Name, m.dockerInfo.Containers, 150, false))
 	}
 	return m, nil
 }
@@ -315,7 +315,7 @@ func (m Model) handleNetworksInspect() (Model, tea.Cmd) {
 	if m.networkCursorIdx >= 0 && m.networkCursorIdx < len(networks) {
 		net := networks[m.networkCursorIdx]
 		m.showToast(fmt.Sprintf("Inspecting network %s...", net.Name))
-		return m, fetchNetworkInspectCmd(net)
+		return m.requestModal(fetchNetworkInspectCmd(net))
 	}
 	return m, nil
 }
@@ -350,7 +350,7 @@ func (m Model) handleVolumesInspect() (Model, tea.Cmd) {
 	if m.volumeCursorIdx >= 0 && m.volumeCursorIdx < len(volumes) {
 		vol := volumes[m.volumeCursorIdx]
 		m.showToast(fmt.Sprintf("Inspecting volume %s...", vol.Name))
-		return m, fetchVolumeInspectCmd(vol)
+		return m.requestModal(fetchVolumeInspectCmd(vol))
 	}
 	return m, nil
 }
@@ -383,7 +383,7 @@ func (m Model) handleSwarmLogs() (Model, tea.Cmd) {
 	if m.swarmCursorIdx >= 0 && m.swarmCursorIdx < len(m.swarm.Services) {
 		svc := m.swarm.Services[m.swarmCursorIdx]
 		m.showToast(fmt.Sprintf("Loading logs for %s...", svc.Name))
-		return m, fetchSwarmLogsCmd(svc.ID, svc.Name, 150, false)
+		return m.requestModal(fetchSwarmLogsCmd(svc.ID, svc.Name, 150, false))
 	}
 	return m, nil
 }
@@ -439,7 +439,7 @@ func (m Model) handleLxcInspect() (Model, tea.Cmd) {
 	if m.lxcCursorIdx >= 0 && m.lxcCursorIdx < len(containers) {
 		c := containers[m.lxcCursorIdx]
 		m.showToast(fmt.Sprintf("Inspecting LXC container %s...", c.Name))
-		return m, fetchLxcInspectCmd(c)
+		return m.requestModal(fetchLxcInspectCmd(c))
 	}
 	return m, nil
 }

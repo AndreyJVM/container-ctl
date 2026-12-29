@@ -315,6 +315,9 @@ type DataState struct {
 
 // Model contains the complete TUI application state composed of dedicated state domains.
 type Model struct {
+	poll            *pollGate
+	lastSequence    uint64
+	modalGeneration uint64
 	CommonState
 	NavState
 	ShellState
@@ -402,6 +405,7 @@ func NewModelWithOptions(refreshInterval time.Duration, initialTab int, version 
 		refreshInterval = 2 * time.Second
 	}
 	var m Model
+	m.poll = &pollGate{}
 	m.version = version
 	m.activeTab = tab
 	m.refreshInterval = refreshInterval
@@ -433,6 +437,12 @@ func NewModel(refreshInterval time.Duration, initialTab int, version string, sho
 }
 
 func (m *Model) applyActionsData(d actions.DataFetchedMsg) {
+	if d.Sequence != 0 {
+		if d.Sequence <= m.lastSequence {
+			return
+		}
+		m.lastSequence = d.Sequence
+	}
 	m.dockerInfo = d.DockerInfo
 	m.images = d.Images
 	m.compose = d.Compose
@@ -484,14 +494,14 @@ func (m *Model) applyFetchedData(d dataFetchedMsg) {
 
 var fetchDockerData = fetchAllData
 
-func shouldIncludeLxcFetch(reg *module.Registry) bool {
+func shouldProbe(reg *module.Registry, id module.ID) bool {
 	if reg == nil {
 		return false
 	}
-	if _, ok := reg.GetModule(module.IDLxc); !ok {
+	if _, ok := reg.GetModule(id); !ok {
 		return false
 	}
-	cfg := reg.GetModuleConfig(module.IDLxc)
+	cfg := reg.GetModuleConfig(id)
 	return cfg.Enabled == nil || *cfg.Enabled
 }
 
@@ -500,8 +510,8 @@ func (m Model) buildFetchOptions(reg *module.Registry, ctx module.Context) actio
 		IncludeImages:   reg.IsModuleVisible(module.IDImages, ctx),
 		IncludeNetworks: reg.IsModuleVisible(module.IDNetworks, ctx),
 		IncludeVolumes:  reg.IsModuleVisible(module.IDVolumes, ctx),
-		IncludeSwarm:    reg.IsModuleVisible(module.IDSwarm, ctx),
-		IncludeLxc:      shouldIncludeLxcFetch(reg),
+		IncludeSwarm:    shouldProbe(reg, module.IDSwarm),
+		IncludeLxc:      shouldProbe(reg, module.IDLxc),
 	}
 }
 
@@ -527,7 +537,7 @@ func (m Model) FetchDataCmd() tea.Cmd {
 func (m Model) Init() tea.Cmd {
 	return tea.Batch(
 		tickCmd(m.refreshInterval),
-		m.FetchDataCmd(),
+		m.requestRefresh(),
 	)
 }
 
@@ -585,6 +595,7 @@ func formatFetchError(err error) string {
 
 // openModal activates the specified modal dialog.
 func (m *Model) openModal(modal ModalType) {
+	m.modalGeneration++
 	m.activeModal = modal
 	if modal == ModalLogs {
 		m.logsFiltering = false
@@ -598,6 +609,7 @@ func (m *Model) openModal(modal ModalType) {
 
 // closeModal dismisses the active modal dialog and cleans ephemeral input state and allocations.
 func (m *Model) closeModal() {
+	m.modalGeneration++
 	m.activeModal = ModalNone
 	m.execIsCustomInput = false
 	m.execCustomCmd = ""

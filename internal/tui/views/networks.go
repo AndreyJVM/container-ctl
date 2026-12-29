@@ -46,12 +46,12 @@ func RenderNetworks(ctx NetworksContext) string {
 	}
 	s.WriteString(summaryLine + "\n\n")
 
+	s.WriteString(renderSearchBanner(ctx.IsFiltering, ctx.FilterQuery, len(ctx.Networks), ctx.TotalNetworksCount))
+
 	if ctx.Error != "" {
 		s.WriteString("  " + theme.YellowStyle.Render(fmt.Sprintf("Docker networks are unavailable: %s", ctx.Error)) + "\n")
 		return s.String()
 	}
-
-	s.WriteString(renderSearchBanner(ctx.IsFiltering, ctx.FilterQuery, len(ctx.Networks), ctx.TotalNetworksCount))
 
 	if len(ctx.Networks) == 0 {
 		if ctx.FilterQuery != "" {

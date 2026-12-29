@@ -118,8 +118,12 @@ func TestE2E_EmbeddedShellFullLifecycle(t *testing.T) {
 		t.Fatal("expected shell closed after exit message")
 	}
 	assertToastContains(t, m, "Shell session in web-gateway ended")
-	if refreshCmd == nil {
-		t.Error("expected fetchDataCmd dispatched after shell exited")
+	if refreshCmd != nil {
+		t.Fatal("overlapping poll while the first close refresh is pending")
+	}
+	// Deliver the first refresh only after the second shell exits.
+	if _, next := m.Update(closeCmd()); next == nil {
+		t.Error("expected one queued refresh on completion")
 	}
 
 	// 9. Test shell startup error (e.g. PTY error)
