@@ -5,8 +5,11 @@ project_name: container-ctl
 
 before:
   hooks:
-    - go mod tidy
+    - go mod tidy -diff
     - go test ./...
+
+snapshot:
+  version_template: "{{ .Version }}-snapshot-{{ .ShortCommit }}"
 
 builds:
   - id: container-ctl
@@ -24,7 +27,7 @@ builds:
       - goos: freebsd
         goarch: arm64
     ldflags:
-      - -s -w -X main.version={{ if .Tag }}{{ .Tag }}{{ else }}v{{ .Version }}-dev{{ end }}
+      - -s -w -X main.version=v{{ .Version }}
 
 archives:
   - id: default
@@ -62,7 +65,7 @@ release:
   github:
     owner: AndreyJVM
     name: container-ctl
-  replace_existing_artifacts: true
+  replace_existing_artifacts: false
   mode: keep-existing
   footer: |
     ## 🚀 Quick Install (Headless Server / No GUI)

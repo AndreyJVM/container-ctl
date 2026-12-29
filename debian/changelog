@@ -1,3 +1,11 @@
+container-ctl (0.24.0) unstable; urgency=medium
+
+  * Add Linux LXC, Incus and LXD monitoring.
+  * Serialize dashboard refreshes and preserve daemon errors.
+  * Bound Compose work and require Compose for full teardown.
+
+ -- Andrey Vorobev <Andrey.Vorobev.AQA@gmail.com>  Tue, 29 Dec 2026 21:23:28 -0000
+
 container-ctl (0.23.2) unstable; urgency=medium
 
   * Version 0.23.2 release

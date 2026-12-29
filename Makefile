@@ -132,8 +132,8 @@ release-check:
 		exit 1; \
 	fi
 	@CUR_VER=$$(cat VERSION); \
-	if git tag | grep -q "^v$${CUR_VER}$$"; then \
-		echo "Warning: Tag v$${CUR_VER} already exists."; \
+	if git show-ref --verify --quiet "refs/tags/v$${CUR_VER}"; then \
+		echo "Error: Tag v$${CUR_VER} already exists."; exit 1; \
 	fi; \
 	echo "Working tree is clean. Ready for release v$${CUR_VER}."
 
