@@ -47,6 +47,7 @@
 - **Docker Compose**: Automatic project/service grouping, aggregated stack health, live stack logs (`L`), service control (`U` / `S` / `P`), and stack teardown (`D` / down) with confirmation.
 - **Docker Networks**: Network driver, scope, connected container count, subnet, gateway, and Compose ownership. Batch removal supported.
 - **Docker Volumes**: Volume driver, scope, reference count, disk usage, mountpoint, and Compose ownership. Batch removal supported.
+- **Linux containers**: `container-ctl --tab lxc` detects Incus, LXD or classic LXC. Inspect with Enter, start or stop with S, restart with P and copy an attach command with Y.
 - **Docker Swarm**: Cluster node roles (Leader, Manager, Worker), service listings, replica counts with degradation highlights, and live service logs (`L`). Dynamically shown when Swarm is active on the daemon (or forced with `--show-swarm`).
 - **Modular Architecture ("Constructor")**: Pluggable subsystem registry. Administrators can tailor the dashboard by enabling only necessary tabs, reordering them, or assigning custom tab labels in `config.yaml`.
 - **English Interface**: Consistent English UI, CLI help, diagnostics, and documentation.
@@ -74,17 +75,17 @@ curl -fsSL https://raw.githubusercontent.com/AndreyJVM/container-ctl/main/instal
 
 #### Direct Binary Download via `wget`
 
-Download and extract the latest standalone binary directly from GitHub:
+These examples target v0.24.0 once published. For earlier builds, use the matching files on the [Releases page](https://github.com/AndreyJVM/container-ctl/releases).
 
 ```bash
 # Linux amd64 (x86_64)
-wget https://github.com/AndreyJVM/container-ctl/releases/latest/download/container-ctl_0.23.2_linux_amd64.tar.gz
-tar -xzf container-ctl_0.23.2_linux_amd64.tar.gz
+wget https://github.com/AndreyJVM/container-ctl/releases/download/v0.24.0/container-ctl_0.24.0_linux_amd64.tar.gz
+tar -xzf container-ctl_0.24.0_linux_amd64.tar.gz
 sudo mv container-ctl /usr/local/bin/
 
 # Linux arm64 (aarch64 / Raspberry Pi)
-wget https://github.com/AndreyJVM/container-ctl/releases/latest/download/container-ctl_0.23.2_linux_arm64.tar.gz
-tar -xzf container-ctl_0.23.2_linux_arm64.tar.gz
+wget https://github.com/AndreyJVM/container-ctl/releases/download/v0.24.0/container-ctl_0.24.0_linux_arm64.tar.gz
+tar -xzf container-ctl_0.24.0_linux_arm64.tar.gz
 sudo mv container-ctl /usr/local/bin/
 ```
 
@@ -94,16 +95,16 @@ Pre-built packages for **amd64** and **arm64** are available on the [Releases](h
 
 ```bash
 # Debian / Ubuntu / Linux Mint (.deb)
-wget https://github.com/AndreyJVM/container-ctl/releases/latest/download/container-ctl_0.23.2_amd64.deb
-sudo dpkg -i container-ctl_0.23.2_amd64.deb
+wget https://github.com/AndreyJVM/container-ctl/releases/download/v0.24.0/container-ctl_0.24.0_amd64.deb
+sudo dpkg -i container-ctl_0.24.0_amd64.deb
 
 # RHEL / Fedora / Rocky Linux / CentOS (.rpm)
-wget https://github.com/AndreyJVM/container-ctl/releases/latest/download/container-ctl_0.23.2_amd64.rpm
-sudo rpm -i container-ctl_0.23.2_amd64.rpm
+wget https://github.com/AndreyJVM/container-ctl/releases/download/v0.24.0/container-ctl_0.24.0_amd64.rpm
+sudo rpm -i container-ctl_0.24.0_amd64.rpm
 
 # Alpine Linux (.apk)
-wget https://github.com/AndreyJVM/container-ctl/releases/latest/download/container-ctl_0.23.2_amd64.apk
-apk add --allow-untrusted container-ctl_0.23.2_amd64.apk
+wget https://github.com/AndreyJVM/container-ctl/releases/download/v0.24.0/container-ctl_0.24.0_amd64.apk
+apk add --allow-untrusted container-ctl_0.24.0_amd64.apk
 ```
 
 #### Verifying Release Artifacts (SLSA Provenance)
@@ -146,7 +147,7 @@ Usage:
 Options:
   -c, --config <path>        Path to YAML config file (default: ~/.config/container-ctl/config.yaml)
   -i, --interval <duration>  Auto-refresh interval (default: 2s, env: DOCKPULSE_INTERVAL)
-  -t, --tab <1-6|name>       Initial tab: 1|docker, 2|images, 3|compose, 4|networks, 5|volumes, 6|swarm (default: 1, env: DOCKPULSE_TAB)
+  -t, --tab <1-7|name>       Initial tab: 1|docker, 2|images, 3|compose, 4|networks, 5|volumes, 6|swarm, 7|lxc (default: 1, env: DOCKPULSE_TAB)
       --show-swarm           Always display Swarm tab even if inactive (env: DOCKPULSE_SHOW_SWARM)
       --init-config          Generate a sample config file in ~/.config/container-ctl/config.yaml
   -f, --force                Overwrite existing config file when using --init-config
@@ -181,7 +182,7 @@ Example `config.yaml`:
 # Metrics auto-refresh interval (for example: 1s, 2s, 500ms)
 interval: 2s
 
-# Initial active tab: 1|docker, 2|images, 3|compose, 4|networks, 5|volumes, 6|swarm
+# Initial active tab: 1|docker, 2|images, 3|compose, 4|networks, 5|volumes, 6|swarm, 7|lxc
 initial_tab: docker
 
 # Always display the Swarm tab even if cluster is inactive
@@ -229,6 +230,7 @@ container-ctl can be tailored specifically to your server requirements. You can 
 | `networks` | Network inspect, subnets, and connected endpoints | Enabled (`order: 4`) |
 | `volumes` | Storage volumes and disk usage metrics | Enabled (`order: 5`) |
 | `swarm` | Docker Swarm cluster topology, nodes, and replicas | Auto-detected (`order: 6`) |
+| `lxc` | Linux containers via Incus, LXD or classic LXC | Auto-detected (`order: 7`) |
 
 **Example:** production server setup focusing only on containers and Swarm cluster (disabling unused monitors to minimize API calls):
 ```yaml
@@ -249,6 +251,8 @@ modules:
     enabled: false
   compose:
     enabled: false
+  lxc:
+    enabled: false
 ```
 
 
@@ -257,7 +261,7 @@ modules:
 | Key | Action |
 |---|---|
 | `1`..`9` / `Tab` / `Shift+Tab` / `←`/`→` | Switch tabs dynamically based on configured visible modules |
-| `r`, `R` | Force immediate refresh |
+| `r`, `R` | Request a refresh (coalesced while a poll is in progress) |
 | `↑` / `↓` (or `k` / `j`) | Navigate rows / select items |
 | `Space` / `a` / `Ctrl+A` | Toggle selection / select or deselect all visible items for batch actions |
 | `/` | Search & filter in list or in log viewer modal (`Esc` to clear) |
@@ -277,7 +281,7 @@ modules:
 | `K` | Force kill (`SIGKILL`) container |
 | `x`, `d` | Remove container, image, network, or volume (with confirmation) |
 | `u`, `U` | Toggle unused images filter (on Images tab), or Start Compose stack (on Compose tab) |
-| `D` | Compose down (`docker compose down`) with confirmation |
+| `D` | Compose down with confirmation. Requires Compose to remove project networks |
 | `C` | Docker system prune (cleanup unused resources) |
 | `?` | Toggle help / hotkey shortcuts modal |
 | `q` / `Esc` / `Ctrl+C` | Quit application |
@@ -301,17 +305,21 @@ modules:
 | `4` | **Networks** | Network drivers, IPAM subnets, gateways, and attached container list |
 | `5` | **Volumes** | Volume drivers, disk usage, mount points, and container references |
 | `6` | **Swarm** *(adaptive)* | Cluster node inventory, roles, service replica distribution, interactive scaling (`s`, `+`/`-`), and task logs |
+| Adaptive | **LXC** | Linux container inventory, filtering, inspection and lifecycle controls |
 
 > Detailed screenshots and visual guides are available in [docs/screenshots/](docs/screenshots/).
 
 ---
 
+### Reliability and runtime checks
+
+Only one dashboard poll runs at a time. Manual and periodic requests during that poll schedule a single follow-up. Log and inspect replies from closed or replaced views are discarded.
+
+Container logs and inspect preserve explicit HTTP failures. Compose reads use groups of up to four containers if aggregate logs are unavailable. A partial read reports the number of unavailable sources. A complete failure is an error. A failed lifecycle command is never retried against individual containers after it starts.
+
+The [CI workflow](.github/workflows/ci.yml) checks Docker and Podman using temporary containers and volumes, and exercises classic LXC listing on an ephemeral Linux runner. See the [release notes](docs/release-0.24.0.md) for compatibility and test scope.
+
 ### Roadmap
 
-> [!NOTE]
-> The items below describe **planned** capabilities and are **not yet implemented** in the current release.
-
-- **Linux Server Focus**: Primary CI, packaging (`.deb`, `.rpm`, `.apk`, `tar.gz`), and runtime validation target Linux (`amd64`, `arm64`) servers, with best-effort `freebsd/amd64` builds. macOS/Darwin is no longer targeted.
-- **LXC Container Support *(Planned for Linux)***: Add lightweight monitoring and lifecycle management for Linux **LXC** system containers (listing, status/resource visibility, logs, console attach, and start/stop/restart controls) as an optional pluggable module under the existing `internal/monitor` and `internal/module` architecture, keeping the same zero-bloat single-binary design.
-- **Sanitized AI-Safe Export *(Planned)***: Extend secret masking with deterministic, local-only sanitization for IPs, tokens/DSN, and user paths (`<IP_1>`, `<USER_1>`, `<SECRET_1>`) for safe clipboard sharing and file export; see [docs/design-sanitized-export.md](docs/design-sanitized-export.md).
-
+- Extend live coverage to Incus and LXD lifecycle scenarios on disposable Linux machines.
+- Track dashboard latency and peak memory under slow daemon responses.

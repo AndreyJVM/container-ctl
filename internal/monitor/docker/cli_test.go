@@ -49,6 +49,9 @@ func TestParseCLIPsOutput(t *testing.T) {
 }
 
 func TestEnrichContainersWithCLIInspect(t *testing.T) {
+	oldFinder := DockerSocketFinder
+	DockerSocketFinder = func() string { return "" }
+	t.Cleanup(func() { DockerSocketFinder = oldFinder })
 	origRunner := DockerCLIRunner
 	defer func() { DockerCLIRunner = origRunner }()
 

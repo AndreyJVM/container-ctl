@@ -254,6 +254,23 @@ func runComposeCommand(ctx context.Context, args ...string) ([]byte, error) {
 	op, project := composeOpAndProject(args)
 
 	if _, err := docker.ExecLookPath("docker"); err == nil {
+		// Select an available Compose implementation before sending any
+		// lifecycle command. Never retry a partially completed mutation.
+		if op != "compose logs" {
+			if _, probeErr := runBoundedCommand(ctx, "docker", "compose", "version"); probeErr != nil {
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				if _, lookupErr := docker.ExecLookPath("docker-compose"); lookupErr == nil {
+					out, runErr := runBoundedCommand(ctx, "docker-compose", args...)
+					if runErr != nil {
+						return out, docker.FormatCLIError(op, project, out, runErr)
+					}
+					return out, nil
+				}
+				return nil, fmt.Errorf("Compose unavailable (%v): %w", probeErr, exec.ErrNotFound)
+			}
+		}
 		out, cErr := runBoundedCommand(ctx, "docker", append([]string{"compose"}, args...)...)
 		if cErr == nil {
 			return out, nil
