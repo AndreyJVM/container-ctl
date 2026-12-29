@@ -41,7 +41,7 @@ func TestE2E_ContainerLogsAsyncWorkflow_NavigationFilterRefreshAndCopy(t *testin
 	}
 	currentLogs := strings.Join(logLines, "\n")
 
-	docker.DockerCLIRunner = func(_ context.Context, args ...string) ([]byte, error) {
+	docker.DockerCLIRunner = func(_ context.Context, _ ...string) ([]byte, error) {
 		return []byte(currentLogs), nil
 	}
 

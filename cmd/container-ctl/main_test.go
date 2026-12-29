@@ -561,7 +561,7 @@ ui:
 	}
 }
 
-func TestMain_Success(t *testing.T) {
+func TestMain_Success(_ *testing.T) {
 	origArgs := os.Args
 	defer func() { os.Args = origArgs }()
 

@@ -393,11 +393,11 @@ func (m Model) handleLogsModalInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.showToast("Refreshing logs...")
 		if strings.HasPrefix(m.logsTargetName, "Compose: ") {
 			return m.requestModal(fetchComposeLogsCmd(m.logsTargetID, m.dockerInfo.Containers, 150, true))
-		} else if strings.HasPrefix(m.logsTargetName, "Swarm: ") {
-			return m.requestModal(fetchSwarmLogsCmd(m.logsTargetID, strings.TrimPrefix(m.logsTargetName, "Swarm: "), 150, true))
-		} else {
-			return m.requestModal(fetchContainerLogsCmd(m.logsTargetID, m.logsTargetName, 120, true))
 		}
+		if strings.HasPrefix(m.logsTargetName, "Swarm: ") {
+			return m.requestModal(fetchSwarmLogsCmd(m.logsTargetID, strings.TrimPrefix(m.logsTargetName, "Swarm: "), 150, true))
+		}
+		return m.requestModal(fetchContainerLogsCmd(m.logsTargetID, m.logsTargetName, 120, true))
 	}
 	return m, nil
 }

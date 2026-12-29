@@ -225,7 +225,7 @@ func TestContainerActions_SeparateSocketAndCLITimeouts(t *testing.T) {
 	}
 
 	cliCalled := false
-	engine.DockerCLIRunner = func(ctx context.Context, args ...string) ([]byte, error) {
+	engine.DockerCLIRunner = func(ctx context.Context, _ ...string) ([]byte, error) {
 		cliCalled = true
 		if ctx.Err() != nil {
 			t.Errorf("expected fresh CLI context without inherited socket timeout error, got %v", ctx.Err())

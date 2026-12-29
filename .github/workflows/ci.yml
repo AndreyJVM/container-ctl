@@ -8,7 +8,6 @@ on:
       - 'images/**'
       - '.gitignore'
       - 'commit-template.txt'
-      - 'debian/**'
       - 'update-changelog.sh'
   pull_request:
     branches: [ main ]
@@ -17,7 +16,6 @@ on:
       - 'images/**'
       - '.gitignore'
       - 'commit-template.txt'
-      - 'debian/**'
       - 'update-changelog.sh'
   workflow_dispatch:
   workflow_call:
@@ -47,6 +45,11 @@ jobs:
           go-version-file: 'go.mod'
           cache: true
           cache-dependency-path: go.sum
+
+      - name: Verify CLI and Debian versions
+        run: |
+          test "$(go run ./cmd/container-ctl --version)" = "container-ctl v$(cat VERSION)"
+          test "$(dpkg-parsechangelog -S Version)" = "$(cat VERSION)"
 
       - name: Check code formatting (gofmt)
         run: |

@@ -20,7 +20,7 @@ func TestE2E_EmbeddedShellFullLifecycle(t *testing.T) {
 	defer cleanupCLI()
 
 	fake := &e2eFakeShellSession{}
-	cleanupShell := tui.SetStartEmbeddedShellForTesting(func(cmd *exec.Cmd, width, height int) (tui.EmbeddedShellSession, error) {
+	cleanupShell := tui.SetStartEmbeddedShellForTesting(func(_ *exec.Cmd, _, _ int) (tui.EmbeddedShellSession, error) {
 		return fake, nil
 	})
 	defer cleanupShell()
@@ -148,7 +148,7 @@ func TestE2E_EmbeddedShellFullLifecycle(t *testing.T) {
 // clearing search filter, and closing logs viewer.
 func TestE2E_ComposeServiceLogsWorkflow(t *testing.T) {
 	// Mock compose runner returning multi-service log entries
-	cleanupRunner := monitor.SetComposeCommandRunnerForTesting(func(ctx context.Context, args ...string) ([]byte, error) {
+	cleanupRunner := monitor.SetComposeCommandRunnerForTesting(func(_ context.Context, _ ...string) ([]byte, error) {
 		mockLogs := strings.Join([]string{
 			"gateway | 2026-11-28 10:00:00 [INFO] Gateway started listening on :80",
 			"api     | 2026-11-28 10:00:01 [INFO] API database connected successfully",

@@ -114,7 +114,7 @@ func TestGetSummary_NotInstalledAndPermissionDenied(t *testing.T) {
 			}
 			return "", exec.ErrNotFound
 		})()
-		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+		defer SetCommandRunnerForTesting(func(ctx context.Context, _ string, _ ...string) ([]byte, []byte, error) {
 			if _, ok := ctx.Deadline(); !ok {
 				t.Errorf("expected context deadline on command runner")
 			}
@@ -137,7 +137,7 @@ func TestGetSummary_NotInstalledAndPermissionDenied(t *testing.T) {
 			}
 			return "", exec.ErrNotFound
 		})()
-		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+		defer SetCommandRunnerForTesting(func(_ context.Context, _ string, _ ...string) ([]byte, []byte, error) {
 			return nil, nil, context.DeadlineExceeded
 		})()
 
@@ -205,7 +205,7 @@ func TestGetSummary_IncusAndLXDJSON(t *testing.T) {
 		}
 	]`
 
-	defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+	defer SetCommandRunnerForTesting(func(_ context.Context, name string, args ...string) ([]byte, []byte, error) {
 		if name != "incus" || strings.Join(args, " ") != "list --format json" {
 			t.Fatalf("unexpected command: %s %v", name, args)
 		}
@@ -290,7 +290,7 @@ func TestLifecycleActionsAndInfo(t *testing.T) {
 		})()
 
 		var calls []string
-		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+		defer SetCommandRunnerForTesting(func(_ context.Context, name string, args ...string) ([]byte, []byte, error) {
 			calls = append(calls, name+" "+strings.Join(args, " "))
 			if len(args) > 0 && args[0] == "info" {
 				return []byte("Name: web1\nStatus: RUNNING\n"), nil, nil
@@ -341,7 +341,7 @@ func TestLifecycleActionsAndInfo(t *testing.T) {
 		})()
 
 		var calls []string
-		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+		defer SetCommandRunnerForTesting(func(_ context.Context, name string, args ...string) ([]byte, []byte, error) {
 			calls = append(calls, name+" "+strings.Join(args, " "))
 			return nil, nil, nil
 		})()
@@ -432,7 +432,7 @@ func TestGetSummary_LXDErrorAndRunnerNotFound(t *testing.T) {
 			}
 			return "", exec.ErrNotFound
 		})()
-		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+		defer SetCommandRunnerForTesting(func(_ context.Context, name string, args ...string) ([]byte, []byte, error) {
 			if name != "lxc" || strings.Join(args, " ") != "list --format json" {
 				t.Fatalf("unexpected command: %s %v", name, args)
 			}
@@ -455,7 +455,7 @@ func TestGetSummary_LXDErrorAndRunnerNotFound(t *testing.T) {
 			}
 			return "", exec.ErrNotFound
 		})()
-		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+		defer SetCommandRunnerForTesting(func(_ context.Context, _ string, _ ...string) ([]byte, []byte, error) {
 			return nil, []byte("daemon unreachable"), errors.New("exit status 1")
 		})()
 
@@ -472,7 +472,7 @@ func TestGetSummary_LXDErrorAndRunnerNotFound(t *testing.T) {
 			}
 			return "", exec.ErrNotFound
 		})()
-		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+		defer SetCommandRunnerForTesting(func(_ context.Context, _ string, _ ...string) ([]byte, []byte, error) {
 			return nil, nil, exec.ErrNotFound
 		})()
 
@@ -493,7 +493,7 @@ func TestGetSummary_ClassicLXC_EdgeCasesAndInfoCap(t *testing.T) {
 			}
 			return "", exec.ErrNotFound
 		})()
-		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+		defer SetCommandRunnerForTesting(func(_ context.Context, _ string, _ ...string) ([]byte, []byte, error) {
 			return nil, []byte("Operation not permitted"), errors.New("exit status 1")
 		})()
 
@@ -510,7 +510,7 @@ func TestGetSummary_ClassicLXC_EdgeCasesAndInfoCap(t *testing.T) {
 			}
 			return "", exec.ErrNotFound
 		})()
-		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+		defer SetCommandRunnerForTesting(func(_ context.Context, _ string, _ ...string) ([]byte, []byte, error) {
 			return []byte("\n  \n"), nil, nil
 		})()
 
@@ -527,7 +527,7 @@ func TestGetSummary_ClassicLXC_EdgeCasesAndInfoCap(t *testing.T) {
 			}
 			return "", exec.ErrNotFound
 		})()
-		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+		defer SetCommandRunnerForTesting(func(_ context.Context, name string, _ ...string) ([]byte, []byte, error) {
 			if name == "lxc-ls" {
 				return []byte("c1\nc2\n"), nil, nil
 			}
@@ -553,7 +553,7 @@ func TestGetSummary_ClassicLXC_EdgeCasesAndInfoCap(t *testing.T) {
 			names = append(names, "ct-"+string(rune('a'+(i/26)))+string(rune('a'+(i%26))))
 		}
 
-		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+		defer SetCommandRunnerForTesting(func(_ context.Context, name string, args ...string) ([]byte, []byte, error) {
 			if name == "lxc-ls" {
 				return []byte(strings.Join(names, "\n")), nil, nil
 			}
@@ -616,7 +616,7 @@ func TestGetContainerInfoAndLifecycle_ErrorAndLXDPaths(t *testing.T) {
 			return "", exec.ErrNotFound
 		})()
 		var calls []string
-		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+		defer SetCommandRunnerForTesting(func(_ context.Context, name string, args ...string) ([]byte, []byte, error) {
 			calls = append(calls, name+" "+strings.Join(args, " "))
 			if len(args) > 0 && args[0] == "stop" {
 				return nil, []byte("cannot stop"), errors.New("exit status 1")
@@ -646,7 +646,7 @@ func TestGetContainerInfoAndLifecycle_ErrorAndLXDPaths(t *testing.T) {
 			}
 			return "", exec.ErrNotFound
 		})()
-		defer SetCommandRunnerForTesting(func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+		defer SetCommandRunnerForTesting(func(_ context.Context, name string, args ...string) ([]byte, []byte, error) {
 			if name != "lxc-info" || strings.Join(args, " ") != "-n web1" {
 				t.Fatalf("unexpected classic info command: %s %v", name, args)
 			}

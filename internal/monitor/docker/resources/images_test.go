@@ -442,7 +442,7 @@ func TestRemoveDockerImage_Workflows(t *testing.T) {
 
 	// 3. Socket returns error status
 	engine.SocketClientFactory = func(_ string) *http.Client {
-		return newMockHTTPClient(func(req *http.Request) (*http.Response, error) {
+		return newMockHTTPClient(func(_ *http.Request) (*http.Response, error) {
 			return mockStringResponse(http.StatusConflict, "conflict: image has child images"), nil
 		})
 	}

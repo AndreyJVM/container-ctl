@@ -110,7 +110,7 @@ func TestGetContainerCLI_Lookups(t *testing.T) {
 	}
 
 	// 3. Neither found -> defaults to "docker"
-	ExecLookPath = func(file string) (string, error) {
+	ExecLookPath = func(_ string) (string, error) {
 		return "", os.ErrNotExist
 	}
 	if cli := GetContainerCLI(); cli != "docker" {
@@ -296,7 +296,7 @@ func TestGetSocketHTTPClient_DialContext(t *testing.T) {
 	defer listener.Close()
 
 	server := &http.Server{
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(`{"ping":"pong"}`))
 		}),

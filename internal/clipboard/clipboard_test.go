@@ -14,7 +14,7 @@ import (
 
 type failWriter struct{}
 
-func (f failWriter) Write(p []byte) (n int, err error) {
+func (f failWriter) Write(_ []byte) (n int, err error) {
 	return 0, errors.New("write failed")
 }
 
@@ -199,14 +199,14 @@ func TestModesAndAutoDetect(t *testing.T) {
 	}
 }
 
-func TestConcurrentAccess(t *testing.T) {
+func TestConcurrentAccess(_ *testing.T) {
 	var buf bytes.Buffer
 	cb := New(&buf)
 
 	var wg sync.WaitGroup
 	for i := 0; i < 20; i++ {
 		wg.Add(1)
-		go func(id int) {
+		go func(_ int) {
 			defer wg.Done()
 			_ = cb.Write("concurrent write")
 			_ = cb.WritePrimary("concurrent primary")

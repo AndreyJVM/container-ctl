@@ -555,7 +555,7 @@ func TestComposeCommandRunner_Execution(_ *testing.T) {
 
 func TestSetComposeCommandRunnerForTesting(t *testing.T) {
 	called := false
-	restore := SetComposeCommandRunnerForTesting(func(ctx context.Context, args ...string) ([]byte, error) {
+	restore := SetComposeCommandRunnerForTesting(func(_ context.Context, _ ...string) ([]byte, error) {
 		called = true
 		return []byte("mock output"), nil
 	})
@@ -574,7 +574,7 @@ func TestRunComposeCommand_Fallbacks(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("neither docker nor docker-compose in PATH returns ErrNotFound", func(t *testing.T) {
-		docker.ExecLookPath = func(file string) (string, error) {
+		docker.ExecLookPath = func(_ string) (string, error) {
 			return "", errors.New("not found")
 		}
 		_, err := runComposeCommand(ctx, "ps")
@@ -583,7 +583,7 @@ func TestRunComposeCommand_Fallbacks(t *testing.T) {
 		}
 	})
 
-	t.Run("only standalone docker-compose in PATH invokes it", func(t *testing.T) {
+	t.Run("only standalone docker-compose in PATH invokes it", func(_ *testing.T) {
 		docker.ExecLookPath = func(file string) (string, error) {
 			if file == "docker-compose" {
 				return "/usr/bin/docker-compose", nil
@@ -594,7 +594,7 @@ func TestRunComposeCommand_Fallbacks(t *testing.T) {
 		_, _ = runComposeCommand(ctx, "version")
 	})
 
-	t.Run("docker in PATH and fallback to standalone when docker compose fails", func(t *testing.T) {
+	t.Run("docker in PATH and fallback to standalone when docker compose fails", func(_ *testing.T) {
 		docker.ExecLookPath = func(file string) (string, error) {
 			if file == "docker" {
 				return "/usr/bin/docker", nil

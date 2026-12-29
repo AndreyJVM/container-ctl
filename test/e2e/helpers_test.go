@@ -347,7 +347,7 @@ func (s *e2eFakeShellSession) Write(data []byte) error {
 	return nil
 }
 
-func (s *e2eFakeShellSession) Feed(data []byte) error {
+func (s *e2eFakeShellSession) Feed(_ []byte) error {
 	return nil
 }
 

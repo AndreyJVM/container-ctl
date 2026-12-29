@@ -93,7 +93,7 @@ func TestE2E_EmbeddedShellWindowResizeAndAutoClose(t *testing.T) {
 	defer cleanupCLI()
 
 	fake := &e2eFakeShellSession{}
-	cleanupShell := tui.SetStartEmbeddedShellForTesting(func(cmd *exec.Cmd, width, height int) (tui.EmbeddedShellSession, error) {
+	cleanupShell := tui.SetStartEmbeddedShellForTesting(func(_ *exec.Cmd, _, _ int) (tui.EmbeddedShellSession, error) {
 		return fake, nil
 	})
 	defer cleanupShell()

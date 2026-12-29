@@ -60,7 +60,7 @@ func TestBatchActions(t *testing.T) {
 	})
 
 	t.Run("BatchStartContainers handles errors", func(t *testing.T) {
-		startContainerFunc = func(id string) error {
+		startContainerFunc = func(_ string) error {
 			return errors.New("cannot start")
 		}
 
@@ -151,7 +151,7 @@ func TestBatchActions(t *testing.T) {
 
 	t.Run("BatchRemoveImages removes images", func(t *testing.T) {
 		removedIDs := []string{}
-		removeImageFunc = func(id string, force bool) error {
+		removeImageFunc = func(id string, _ bool) error {
 			removedIDs = append(removedIDs, id)
 			return nil
 		}
@@ -196,7 +196,7 @@ func TestBatchActions(t *testing.T) {
 
 	t.Run("BatchRemoveVolumes removes volumes", func(t *testing.T) {
 		removedNames := []string{}
-		removeVolumeFunc = func(name string, force bool) error {
+		removeVolumeFunc = func(name string, _ bool) error {
 			removedNames = append(removedNames, name)
 			return nil
 		}

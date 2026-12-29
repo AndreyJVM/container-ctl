@@ -59,7 +59,7 @@ lint:
 	elif [ -x "$$GOPATH_BIN/revive" ]; then \
 		"$$GOPATH_BIN/revive" -config revive.toml ./... || exit 1; \
 	else \
-		echo "[SKIP] revive not found (install: go install github.com/mgechev/revive@latest)"; \
+		echo "[SKIP] revive not found (install: go install github.com/mgechev/revive@v1.18.0)"; \
 		if [ "$(STRICT)" = "1" ]; then exit 1; fi; \
 		SKIPPED="$$SKIPPED revive"; \
 	fi; \

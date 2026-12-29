@@ -192,7 +192,7 @@ func TestInspectAndCustomSocketFacade(t *testing.T) {
 	}
 
 	// Verify Compose command runner facade hook
-	defer monitor.SetComposeCommandRunnerForTesting(func(_ context.Context, args ...string) ([]byte, error) {
+	defer monitor.SetComposeCommandRunnerForTesting(func(_ context.Context, _ ...string) ([]byte, error) {
 		return []byte("compose-ok"), nil
 	})()
 	if err := monitor.StartComposeProject("proj", []monitor.ContainerItem{{ID: "c1", ComposeProject: "proj"}}); err != nil {

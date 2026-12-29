@@ -22,7 +22,7 @@ type helpSection struct {
 }
 
 // BuildHelpLines builds formatted help lines for the given refresh interval and visible optional tabs.
-func BuildHelpLines(refreshInterval time.Duration, visibleFlags ...bool) []string {
+func BuildHelpLines(_ time.Duration, visibleFlags ...bool) []string {
 	swarmVisible := true
 	if len(visibleFlags) > 0 {
 		swarmVisible = visibleFlags[0]
