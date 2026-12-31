@@ -6,9 +6,9 @@ We provide security updates and patches for the current and previous minor versi
 
 | Version | Supported          |
 | ------- | ------------------ |
+| 0.24.x  | :white_check_mark: |
 | 0.23.x  | :white_check_mark: |
-| 0.22.x  | :white_check_mark: |
-| < 0.22  | :x:                |
+| < 0.23  | :x:                |
 
 ## Reporting a Vulnerability
 

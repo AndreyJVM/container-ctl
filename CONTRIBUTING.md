@@ -44,6 +44,7 @@ container-ctl/
 │   ├── monitor/                # Monitoring engine facade and sub-domain packages
 │   │   ├── docker/             # Socket-first HTTP client + CLI fallback, operations, resources
 │   │   ├── compose/            # Docker Compose service discovery, logs, and lifecycle
+│   │   ├── lxc/                # Incus, LXD and classic LXC inventory and controls
 │   │   ├── swarm/              # Docker Swarm cluster nodes, services, and task logs
 │   │   └── prune/              # Docker system prune and disk reclamation
 │   ├── tui/                    # Terminal User Interface (Bubble Tea & Lip Gloss)
@@ -63,7 +64,7 @@ container-ctl/
 
 **Where to make your changes:**
 - **Target environment:** primary development, CI, and packaging focus on **Linux servers** (`amd64` / `arm64`, with best-effort `freebsd/amd64` cross-compilation; macOS/Darwin is not supported).
-- Adding or modifying metrics/engine logic? Work in `internal/monitor/` and its subpackages (never import `internal/tui` from `internal/monitor`). Future Linux **LXC** monitoring/control support is planned as a dedicated `internal/monitor/` backend paired with a pluggable `internal/module` tab.
+- Adding or modifying metrics/engine logic? Work in `internal/monitor/` and its subpackages (never import `internal/tui` from `internal/monitor`). Linux container backends live in `internal/monitor/lxc`. See the [architecture and benchmark guide](docs/architecture.md).
 - Adding a new dashboard view? Work in `internal/tui/views/`.
 - Adding a popup modal or action? Work in `internal/tui/modals/` and `internal/tui/actions/`.
 - Adding UI components or widgets? Work in `internal/tui/components/`.

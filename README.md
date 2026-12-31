@@ -6,19 +6,18 @@
 [![CodeQL](https://github.com/AndreyJVM/container-ctl/actions/workflows/codeql.yml/badge.svg)](https://github.com/AndreyJVM/container-ctl/actions/workflows/codeql.yml)
 [![Release](https://img.shields.io/github/v/release/AndreyJVM/container-ctl?color=blue&logo=github)](https://github.com/AndreyJVM/container-ctl/releases)
 [![Go Version](https://img.shields.io/badge/Go-1.27.4+-00ADD8?logo=go)](https://golang.org)
-[![Go Report Card](https://goreportcard.com/badge/github.com/AndreyJVM/container-ctl)](https://goreportcard.com/report/github.com/AndreyJVM/container-ctl)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Linux%20(amd64%20%7C%20arm64)-lightgrey)](https://github.com/AndreyJVM/container-ctl/releases)
+[![v0.24.0 statement coverage 94.9%](https://img.shields.io/badge/v0.24.0_coverage-94.9%25-298559)](https://github.com/AndreyJVM/container-ctl/actions/runs/52618346950)
+[![License MIT](https://img.shields.io/badge/license-MIT-596675)](LICENSE)
 
-**A fast, zero-bloat terminal TUI for Docker and Podman containers, Compose stacks, and cluster resources on Linux servers.**<br>
+**Monitor Docker, Podman and Linux containers from one terminal.**
 
-[Quick Start](#quick-install-headless-server--no-gui) • [Key Features](#key-features) • [Installation](#installation) • [CLI Options](#command-line-options) • [Hotkeys](#hotkeys) • [Roadmap](#roadmap) • [Screenshots](docs/screenshots/) • [Contributing](CONTRIBUTING.md)
+Find a busy container, inspect its configuration and follow its logs over SSH. Manage Compose projects and Swarm services without leaving the dashboard.
 
----
+[Install](#installation) · [Architecture & benchmarks](docs/architecture.md) · [Keyboard shortcuts](#hotkeys) · [Contribute](CONTRIBUTING.md)
 
-<p align="center">
-  <img src="docs/screenshots/docker.png" alt="container-ctl Terminal UI" width="850">
-</p>
+<img src="docs/screenshots/docker.png" alt="Docker dashboard with CPU, memory, health and ports" width="900">
+
+[Watch the 15-second dashboard tour](docs/screenshots/tour.gif) · [Browse still screenshots](docs/screenshots/)
 
 </div>
 
@@ -75,7 +74,7 @@ curl -fsSL https://raw.githubusercontent.com/AndreyJVM/container-ctl/main/instal
 
 #### Direct Binary Download via `wget`
 
-These examples target v0.24.0 once published. For earlier builds, use the matching files on the [Releases page](https://github.com/AndreyJVM/container-ctl/releases).
+These examples target v0.24.0. For earlier builds, use the matching files on the [Releases page](https://github.com/AndreyJVM/container-ctl/releases).
 
 ```bash
 # Linux amd64 (x86_64)
@@ -109,11 +108,21 @@ apk add --allow-untrusted container-ctl_0.24.0_amd64.apk
 
 #### Verifying Release Artifacts (SLSA Provenance)
 
-All official binaries, archives, and packages are signed via GitHub Artifact Attestations. You can verify the integrity and origin using the [GitHub CLI](https://cli.github.com/):
+Use the [GitHub CLI](https://cli.github.com/) to verify the archive against this repository and the workflow that built it. Run these commands in a fresh directory before unpacking the binary.
 
 ```bash
-gh attestation verify <downloaded-file> --owner AndreyJVM
+repo=AndreyJVM/container-ctl
+file=container-ctl_0.24.0_linux_amd64.tar.gz
+gh release download v0.24.0 -R "$repo" -p "$file" -p checksums.txt
+for artifact in checksums.txt "$file"; do
+  gh attestation verify "$artifact" -R "$repo" \
+    --signer-workflow "$repo/.github/workflows/release.yml" \
+    --source-ref refs/tags/v0.24.0 || exit 1
+done
+sha256sum --check --ignore-missing checksums.txt
 ```
+
+Maintainers can run [Verify published release](.github/workflows/verify-release.yml) with a stable tag to test native Linux installations on both architectures.
 
 #### Go Install
 
